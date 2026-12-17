@@ -40,6 +40,8 @@ import { antennaSwr, noiseFloorDbm, stationInPassband } from "./signals";
 export interface MockOptions {
   deviceId?: string;
   name?: string;
+  /** The radio to play (a profile's capabilities); default the IC-7300MK2. */
+  capabilities?: Capabilities;
   now?: () => number;
   random?: () => number;
   /** Run the internal clock (meters, tuning, TX timeout). Off in tests, which call tick(). */
@@ -135,8 +137,9 @@ export class MockDeviceManager implements DeviceManager {
   ) {
     this.id = opts.deviceId ?? "hf-1";
     this.name = opts.name ?? "HF station";
-    this.caps = model.capabilities;
+    this.caps = opts.capabilities ?? model.capabilities;
     this.params = new Map(model.catalog.params.map((p) => [p.key, p]));
+    this.values = fitValues(this.values, this.caps);
     this.now = opts.now ?? Date.now;
     this.random = opts.random ?? Math.random;
     this.txTimeoutMs = opts.txTimeoutMs ?? 120_000;
@@ -678,6 +681,27 @@ export class MockDeviceManager implements DeviceManager {
   private iso() {
     return new Date(this.now()).toISOString();
   }
+}
+
+/**
+ * Keeps only the settings this radio has and makes each one valid for it:
+ * an enum value the radio does not offer becomes its first value, a number
+ * outside its range is clamped. Status keys stay.
+ */
+export function fitValues(values: Values, caps: Capabilities): Values {
+  const out: Values = {};
+  for (const [k, v] of Object.entries(values)) {
+    const cap = caps.params[k];
+    if (!cap) {
+      if (STATUS_KEYS.has(k)) out[k] = v;
+      continue;
+    }
+    if (cap.values && !cap.values.includes(String(v))) out[k] = cap.values[0];
+    else if (typeof v === "number" && cap.min !== undefined && v < cap.min) out[k] = cap.min;
+    else if (typeof v === "number" && cap.max !== undefined && v > cap.max) out[k] = cap.max;
+    else out[k] = v;
+  }
+  return out;
 }
 
 /** Where the radio would transmit: the other VFO when split is on, plus XIT. */

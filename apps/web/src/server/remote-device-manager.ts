@@ -214,6 +214,8 @@ function translate(e: unknown): never {
 }
 
 function unavailableMessage(err: ConnectError): string {
+  if (err.code === Code.Unauthenticated)
+    return "The device manager refused the web app's token. Give both the same DEVICE_MANAGER_TOKEN.";
   if (err.code === Code.Unavailable && err.rawMessage.includes("capabilities")) return err.rawMessage;
   return `The device manager is not reachable (${err.rawMessage}). Is it running?`;
 }
@@ -230,6 +232,8 @@ interface Tracked {
 export interface RemoteOptions {
   /** e.g. http://127.0.0.1:50051 */
   baseUrl: string;
+  /** Sent as "Authorization: Bearer <token>" (DEVICE_MANAGER_TOKEN). */
+  token?: string;
   /** For tests. */
   transport?: Transport;
 }
@@ -240,7 +244,21 @@ export class RemoteDeviceManager implements DeviceManager {
   private closed = false;
 
   constructor(opts: RemoteOptions) {
-    const transport = opts.transport ?? createConnectTransport({ baseUrl: opts.baseUrl, httpVersion: "1.1" });
+    const token = opts.token;
+    const transport =
+      opts.transport ??
+      createConnectTransport({
+        baseUrl: opts.baseUrl,
+        httpVersion: "1.1",
+        interceptors: token
+          ? [
+              (next) => (req) => {
+                req.header.set("Authorization", `Bearer ${token}`);
+                return next(req);
+              },
+            ]
+          : [],
+      });
     this.client = createClient(pb.RadioService, transport);
   }
 

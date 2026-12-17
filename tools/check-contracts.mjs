@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import YAML from "yaml";
 import Ajv2020 from "ajv/dist/2020.js";
-import { deriveCapabilities, bandplanRanges } from "../packages/radio-model/derive.mjs";
+import { deriveCapabilities, bandplanRanges, loadProfiles, profileWritable } from "../packages/radio-model/derive.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const p = (...parts) => join(root, ...parts);
@@ -68,39 +68,107 @@ if (!(policy.approvals?.ttl_seconds > 0)) fail("default-policy.yaml", "approvals
 for (const r of policy.tiers.tx.approver_roles ?? []) if (!policy.tiers.tx.user_roles.includes(r)) fail("default-policy.yaml", `approver role ${r} cannot change tx settings itself`);
 ok(`covers tiers: ${[...risks].join(", ")}; AI limits in place`);
 
-// ---------------------------------------------------------------- profile
-section("Driver profile: icom/ic7300mk2.yaml");
-const profile = yaml("drivers/profiles/icom/ic7300mk2.yaml");
-const profileParams = profile.params ?? {};
-for (const [key, m] of Object.entries(profileParams)) {
-  const c = params.get(key);
-  if (!c) { fail("ic7300mk2.yaml", `unknown catalog key ${key}`); continue; }
-  if (m.write && c.access === "ro") fail("ic7300mk2.yaml", `${key} is read-only in the catalog but has a write command`);
-  if (c.type === "enum" && m.codes) {
-    for (const v of Object.keys(m.codes)) if (!c.values.includes(v)) fail("ic7300mk2.yaml", `${key}: value ${v} is not in the catalog`);
+// --------------------------------------------------------------- profiles
+// Every profile under drivers/profiles: a new radio is a new file here, so
+// each one gets the same checks without touching this script.
+const OID = /^(0|1|2)(\.(0|[1-9][0-9]*))+$/;
+const DRIVERS = new Set(["icom-civ", "snmp-generic"]);
+const alarmCodes = new Set(catalog.alarms.map((a) => a.code));
+const profileIds = new Set();
+const capsByProfile = {};
+
+function checkIcom(where, profile) {
+  for (const [key, m] of Object.entries(profile.meters ?? {})) {
+    const raws = m.calibration.map(([raw]) => raw);
+    if (raws.some((r, i) => i > 0 && r <= raws[i - 1]) || raws.some((r) => r < 0 || r > 255))
+      fail(where, `${key}: calibration raw values must increase within 0..255`);
   }
 }
-for (const key of Object.keys(profile.actions ?? {})) if (!actions.has(key)) fail("ic7300mk2.yaml", `unknown action ${key}`);
-for (const [key, m] of Object.entries(profile.meters ?? {})) {
-  if (!meters.has(key)) fail("ic7300mk2.yaml", `unknown meter ${key}`);
-  const raws = m.calibration.map(([raw]) => raw);
-  if (raws.some((r, i) => i > 0 && r <= raws[i - 1]) || raws.some((r) => r < 0 || r > 255))
-    fail("ic7300mk2.yaml", `${key}: calibration raw values must increase within 0..255`);
-}
-for (const key of Object.keys(profile.capabilities.limits ?? {})) if (!profileParams[key]) fail("ic7300mk2.yaml", `limits for unmapped key ${key}`);
-const unverified = [
-  ...Object.entries(profileParams), ...Object.entries(profile.actions ?? {}), ...Object.entries(profile.meters ?? {}),
-].filter(([, m]) => m.verify).map(([k]) => k);
-ok(`${Object.keys(profileParams).length} params, ${Object.keys(profile.actions).length} actions, ${Object.keys(profile.meters).length} meters map to the catalog`);
-console.log(`  ! ${unverified.length} entries still marked verify: true (check against the CI-V Reference Guide)`);
 
-// What the icom-civ driver's describe() will return for this profile.
-const caps = deriveCapabilities(catalog, profile);
-if (validate("packages/radio-model/schema/capabilities.schema.json", caps, "derived capabilities")) ok("derived capabilities document matches capabilities.schema.json");
-for (const r of caps.tx_ranges_hz) {
-  if (r.min_hz >= r.max_hz) fail("ic7300mk2.yaml", `bad TX range ${r.label}`);
-  if (!caps.rx_ranges_hz.some((x) => r.min_hz >= x.min_hz && r.max_hz <= x.max_hz)) fail("ic7300mk2.yaml", `TX range ${r.label} outside RX coverage`);
+function checkSnmp(where, profile) {
+  const seen = new Map();
+  const oid = (what, o) => {
+    if (typeof o !== "string" || !OID.test(o)) return fail(where, `${what}: oid ${JSON.stringify(o)} is not a dotted OID (quote it in YAML)`);
+    if (seen.has(o) && seen.get(o) !== what) fail(where, `${what}: oid ${o} is also used by ${seen.get(o)}`);
+    seen.set(o, what);
+  };
+  if (profile.snmp?.version !== "2c") fail(where, "snmp.version must be 2c");
+  for (const k of ["read_community", "write_community", "community"])
+    if (profile.snmp?.[k] !== undefined || JSON.stringify(profile).includes(`"${k}"`))
+      fail(where, `${k} does not belong in a profile: communities are secrets of one installation (device manager config)`);
+  if (profile.snmp?.identify) {
+    oid("snmp.identify", profile.snmp.identify.oid);
+    if (!OID.test(profile.snmp.identify.expect ?? "")) fail(where, "snmp.identify.expect must be an OID");
+  }
+  for (const [key, m] of Object.entries(profile.params ?? {})) {
+    oid(key, m.oid);
+    if (!["integer", "gauge32", "truth"].includes(m.syntax ?? "integer")) fail(where, `${key}: unknown syntax ${m.syntax}`);
+    if (m.access !== undefined && !["read-only", "read-write"].includes(m.access)) fail(where, `${key}: access must be read-only or read-write`);
+    for (const [name, v] of Object.entries(m.codes ?? {}))
+      if (!Number.isInteger(v) || v < -(2 ** 31) || v >= 2 ** 31) fail(where, `${key}: code ${name} must be a 32-bit integer`);
+    if (m.scale !== undefined && !(m.scale > 0)) fail(where, `${key}: scale must be positive`);
+    if (m.scale !== undefined && (m.codes || m.syntax === "truth")) fail(where, `${key}: scale does not go with codes or truth`);
+    const c = params.get(key);
+    const type = m.syntax === "truth" ? "bool" : m.codes ? (Object.keys(m.codes).every((k) => /^-?\d+$/.test(k)) ? "int" : "enum") : m.scale ? "real" : "int";
+    if (c && c.type !== type) fail(where, `${key}: the driver will report ${type}, the catalog says ${c.type}`);
+  }
+  for (const [key, m] of Object.entries(profile.meters ?? {})) {
+    oid(key, m.oid);
+    if (m.scale !== undefined && !(m.scale > 0)) fail(where, `${key}: scale must be positive`);
+  }
+  for (const [code, m] of Object.entries(profile.alarms ?? {})) {
+    if (!alarmCodes.has(code)) fail(where, `alarm ${code} is not in the catalog`);
+    oid(`alarm ${code}`, m.oid);
+  }
+  for (const [name, a] of Object.entries(profile.actions ?? {})) {
+    oid(name, a.set?.oid);
+    if (!Number.isInteger(a.set?.value)) fail(where, `${name}: set.value must be an integer`);
+    if (a.busy_until) {
+      if (!OID.test(a.busy_until.oid ?? "")) fail(where, `${name}: busy_until.oid must be an OID`);
+      if (!Number.isInteger(a.busy_until.while)) fail(where, `${name}: busy_until.while must be an integer`);
+    }
+  }
 }
+
+for (const { file, doc: profile } of loadProfiles(root)) {
+  const where = file.replace("drivers/profiles/", "");
+  section(`Driver profile: ${where}`);
+  if (!DRIVERS.has(profile.driver)) { fail(where, `unknown driver ${profile.driver}`); continue; }
+  if (!profile.profile_id || profileIds.has(profile.profile_id)) fail(where, `profile_id ${profile.profile_id} missing or used twice`);
+  profileIds.add(profile.profile_id);
+  if (profile.catalog_version !== catalog.catalog_version) fail(where, `catalog_version ${profile.catalog_version}, catalog is ${catalog.catalog_version}`);
+  const profileParams = profile.params ?? {};
+  for (const [key, m] of Object.entries(profileParams)) {
+    const c = params.get(key);
+    if (!c) { fail(where, `unknown catalog key ${key}`); continue; }
+    if (profileWritable(m) && c.access === "ro" && profile.driver === "icom-civ") fail(where, `${key} is read-only in the catalog but has a write command`);
+    if (profile.driver === "snmp-generic" && c.access === "ro" && m.access !== "read-only") fail(where, `${key} is read-only in the catalog: mark it access: read-only`);
+    if (c.type === "enum" && m.codes) {
+      for (const v of Object.keys(m.codes)) if (!c.values.includes(v)) fail(where, `${key}: value ${v} is not in the catalog`);
+    }
+  }
+  for (const key of Object.keys(profile.actions ?? {})) if (!actions.has(key)) fail(where, `unknown action ${key}`);
+  for (const key of Object.keys(profile.meters ?? {})) if (!meters.has(key)) fail(where, `unknown meter ${key}`);
+  for (const key of Object.keys(profile.capabilities?.limits ?? {})) if (!profileParams[key]) fail(where, `limits for unmapped key ${key}`);
+  if (profile.driver === "icom-civ") checkIcom(where, profile);
+  else checkSnmp(where, profile);
+  const unverified = [
+    ...Object.entries(profileParams), ...Object.entries(profile.actions ?? {}), ...Object.entries(profile.meters ?? {}),
+  ].filter(([, m]) => m.verify).map(([k]) => k);
+  ok(`${Object.keys(profileParams).length} params, ${Object.keys(profile.actions ?? {}).length} actions, ${Object.keys(profile.meters ?? {}).length} meters map to the catalog`);
+  if (unverified.length) console.log(`  ! ${unverified.length} entries still marked verify: true (check against the manufacturer's reference)`);
+
+  // What the driver's describe() will return for this profile.
+  const pc = deriveCapabilities(catalog, profile);
+  if (validate("packages/radio-model/schema/capabilities.schema.json", pc, `${where} capabilities`)) ok("derived capabilities document matches capabilities.schema.json");
+  for (const r of pc.tx_ranges_hz) {
+    if (r.min_hz >= r.max_hz) fail(where, `bad TX range ${r.label}`);
+    if (!pc.rx_ranges_hz.some((x) => r.min_hz >= x.min_hz && r.max_hz <= x.max_hz)) fail(where, `TX range ${r.label} outside RX coverage`);
+  }
+  capsByProfile[profile.profile_id] = pc;
+}
+// The examples and band plan checks below are written for the IC-7300MK2.
+const caps = capsByProfile["icom-ic7300mk2"];
 
 // -------------------------------------------------------------- band plan
 section("Band plan: example-us-extra.yaml");

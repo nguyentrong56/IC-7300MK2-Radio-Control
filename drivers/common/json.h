@@ -48,6 +48,10 @@ const json *json_at(const json *arr, size_t i);
 const char *json_str(const json *j, const char *def);
 double json_num(const json *j, double def);
 int json_bool(const json *j, int def);
+/* An integer: def when missing, not a number, or outside [min, max]
+   (fractions are cut). Never casts an out-of-range double, which C leaves
+   undefined. */
+long long json_int(const json *j, long long def, long long min, long long max);
 
 /* ------------------------------------------------------------- writer */
 

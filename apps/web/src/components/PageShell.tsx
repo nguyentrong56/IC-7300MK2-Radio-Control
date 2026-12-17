@@ -5,11 +5,24 @@
 import type { User } from "@/server/control-api";
 import { UserMenu } from "./UserMenu";
 
-export function PageShell({ user, title, actions, children }: { user: User; title: string; actions?: React.ReactNode; children: React.ReactNode }) {
+export function PageShell({
+  user,
+  title,
+  actions,
+  home = "/",
+  children,
+}: {
+  user: User;
+  title: string;
+  actions?: React.ReactNode;
+  /** Where "← console" goes (the radio the page is about). */
+  home?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="app">
       <header className="topbar">
-        <a className="brand" href="/" style={{ color: "inherit", textDecoration: "none" }}>
+        <a className="brand" href={home} style={{ color: "inherit", textDecoration: "none" }}>
           <span className="logo" aria-hidden>
             ◉
           </span>

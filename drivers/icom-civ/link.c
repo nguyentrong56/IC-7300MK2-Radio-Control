@@ -267,7 +267,7 @@ static int decode_byte(civ_link *l, uint8_t b, civ_frame *out) {
         l->len = 0;
         return 1;
     }
-    if (l->len >= sizeof l->buf - 1) { /* overlong */
+    if (l->len >= CIV_MAX_FRAME + 2) { /* overlong: <to> <from> and at most CIV_MAX_FRAME of payload */
         l->in_frame = 0;
         l->fe_seen = 0;
         l->len = 0;

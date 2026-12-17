@@ -121,6 +121,8 @@ export interface Policy {
 export interface Model {
   catalog: Catalog;
   capabilities: Capabilities;
+  /** Capabilities of every driver profile, by profile_id (for the mock radios). */
+  profiles?: Record<string, Capabilities>;
   bandplan: Bandplan;
   safety_limits: SafetyLimits;
   policy: Policy;

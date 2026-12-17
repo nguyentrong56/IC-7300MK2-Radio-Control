@@ -65,6 +65,19 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-radius: 4px;
 .brand { display: flex; align-items: center; gap: 10px; }
 .logo { color: var(--accent); font-size: 22px; }
 .status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Radio switcher: one link per radio, the current one marked. */
+.radio-switcher { display: flex; gap: 4px; flex-wrap: wrap; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-2); }
+.radio-switcher a {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 7px;
+  font-size: 13px; color: var(--muted); text-decoration: none; white-space: nowrap;
+}
+.radio-switcher a:hover { color: var(--fg, inherit); background: var(--accent-soft); }
+.radio-switcher a.current { color: inherit; background: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+.radio-switcher .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.radio-switcher .dot.online { background: var(--ok); }
+.radio-switcher .dot.degraded { background: var(--warn); }
 .grid {
   display: grid; gap: 16px; padding: 16px 20px 40px;
   grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));

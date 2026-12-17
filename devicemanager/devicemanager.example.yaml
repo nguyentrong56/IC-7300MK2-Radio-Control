@@ -1,6 +1,10 @@
-# Device manager config: one IC-7300MK2, here the CI-V emulator
-# (npm run stack starts both). Relative paths are relative to this file;
-# ${VAR} and ${VAR:-default} are replaced from the environment.
+# Device manager config: two radios, here both emulators (npm run stack
+# starts them): an IC-7300MK2 on CI-V and "radio B", a fictional HF radio
+# on SNMP. Relative paths are relative to this file; ${VAR} and
+# ${VAR:-default} are replaced from the environment.
+#
+# Secrets (the SNMP write community, DEVICE_MANAGER_TOKEN) come from the
+# environment, never from this file.
 #
 # For a real radio on USB use:
 #   connection: { transport: serial, port: /dev/ttyUSB0, baud: 115200 }
@@ -18,6 +22,25 @@ devices:
     connection: { transport: tcp, host: 127.0.0.1, port: ${EMULATOR_PORT:-50001} }
     safety:
       # EXAMPLE band plan: replace it with your own country and license.
+      bandplan: ../packages/radio-model/bandplans/example-us-extra.yaml
+      max_tx_power_w: 100
+      max_commands_per_second: 20
+      swr_alarm: 3
+      min_supply_v: 11.5
+      tx_timeout_seconds: 120
+
+  - id: hf-2
+    name: Radio B (SNMP)
+    driver: snmp-generic
+    profile: example-hf-snmp-1
+    connection:
+      transport: udp
+      host: 127.0.0.1
+      port: ${SNMP_EMULATOR_PORT:-50161}
+      read_community: ${RADIO_B_READ_COMMUNITY:-public}
+      # Unset: the radio is read-only from here.
+      write_community: ${RADIO_B_WRITE_COMMUNITY}
+    safety:
       bandplan: ../packages/radio-model/bandplans/example-us-extra.yaml
       max_tx_power_w: 100
       max_commands_per_second: 20

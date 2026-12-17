@@ -5,10 +5,11 @@ import type { Snapshot } from "@/server/control-api";
 import { FrequencyDisplay } from "./FrequencyDisplay";
 import { BandBar, MetersPanel, ModePanel, ReceivePanel, SystemPanel, TransmitPanel, VfoPanel, useBandMemory } from "./Panels";
 import { ActivityPanel, ApprovalsPanel, CommandPalette, ConfirmDialog, PresetsPanel, Toasts } from "./Side";
+import { RadioSwitcher, type RadioSummary } from "./RadioSwitcher";
 import { UserMenu } from "./UserMenu";
 import { useRadio, type RadioApi } from "./useRadio";
 
-export function Console({ initial }: { initial: Snapshot }) {
+export function Console({ initial, radios = [] }: { initial: Snapshot; radios?: RadioSummary[] }) {
   const api = useRadio(initial);
   const memory = useBandMemory(api);
   const [palette, setPalette] = useState(false);
@@ -43,9 +44,10 @@ export function Console({ initial }: { initial: Snapshot }) {
             <span className="muted small">
               {" "}
               {api.device.vendor} {api.device.model}
-              {api.device.driver_id === "mock" && <span className="pill" title="Milestone 1 runs against an in-memory mock of the device manager">mock</span>}
+              {api.device.driver_id === "mock" && <span className="pill" title="Running against an in-memory mock of the device manager">mock</span>}
             </span>
           </div>
+          <RadioSwitcher radios={radios} current={api.device.id} />
         </div>
         <div className="status">
           {tx && <span className="on-air" role="status">ON AIR</span>}

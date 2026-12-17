@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageShell } from "@/components/PageShell";
+import { RadioSwitcher, type RadioSummary } from "@/components/RadioSwitcher";
 import { MODEL, PARAMS } from "@/components/useRadio";
 import { formatValue } from "@/lib/radio";
 import type { AuditEntry, User } from "@/server/control-api";
@@ -41,7 +42,7 @@ const METER_INFO = new Map(MODEL.catalog.meters.map((m) => [m.key, m]));
 
 const SOURCE: Record<string, string> = { user: "", ai_agent: "Assistant", radio_panel: "Front panel", poll: "Radio", safety: "Safety", rollback: "Rolled back", system: "System" };
 
-export function HistoryView({ user, deviceId }: { user: User; deviceId: string }) {
+export function HistoryView({ user, deviceId, radios = [] }: { user: User; deviceId: string; radios?: RadioSummary[] }) {
   const [hours, setHours] = useState(1);
   const [data, setData] = useState<History | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,13 +68,17 @@ export function HistoryView({ user, deviceId }: { user: User; deviceId: string }
     <PageShell
       user={user}
       title="History"
+      home={`/?radio=${encodeURIComponent(deviceId)}`}
       actions={
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <RadioSwitcher radios={radios} current={deviceId} path="/history" />
         <div className="seg" role="group" aria-label="Time range">
           {RANGES.map((r) => (
             <button key={r.hours} type="button" aria-pressed={hours === r.hours} onClick={() => setHours(r.hours)}>
               {r.label}
             </button>
           ))}
+        </div>
         </div>
       }
     >

@@ -9,6 +9,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <limits.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -211,13 +212,13 @@ static int is_number_string(const char *s) {
 
 static const char *code_name(const json *codes, int value) {
     for (const json *c = codes ? codes->child : NULL; c; c = c->next)
-        if ((int)json_num(c, -1) == value) return c->key;
+        if (json_int(c, -1, 0, 255) == value) return c->key;
     return NULL;
 }
 
 static int code_value(const json *codes, const char *name) {
     const json *c = json_get(codes, name);
-    return c ? (int)json_num(c, -1) : -1;
+    return c ? (int)json_int(c, -1, 0, 255) : -1;
 }
 
 static const char *type_name(rd_type t) {
@@ -440,15 +441,15 @@ static const json *width_table(const param *p, const char *mode) {
 static int width_hz(const json *table, int index) {
     int hz = -1;
     for (const json *s = json_get(table, "segments") ? json_get(table, "segments")->child : NULL; s; s = s->next) {
-        int first = (int)json_num(json_at(s, 0), 0);
+        int first = (int)json_int(json_at(s, 0), 0, INT_MIN / 2, INT_MAX / 2);
         if (index < first) break;
-        hz = (int)json_num(json_at(s, 1), 0) + (index - first) * (int)json_num(json_at(s, 2), 0);
+        hz = (int)json_int(json_at(s, 1), 0, INT_MIN / 2, INT_MAX / 2) + (index - first) * (int)json_int(json_at(s, 2), 0, INT_MIN / 2, INT_MAX / 2);
     }
     return hz;
 }
 
 static int width_index(const json *table, int hz) {
-    int last = (int)json_num(json_get(table, "last_index"), 0);
+    int last = (int)json_int(json_get(table, "last_index"), 0, INT_MIN / 2, INT_MAX / 2);
     for (int i = 0; i <= last; i++)
         if (width_hz(table, i) == hz) return i;
     return -1;
@@ -835,8 +836,8 @@ static int drv_open(const rd_host *host, const char *config_json, rd_ctx **out) 
     else if (addr) a = json_num(addr, a);
     c->radio = (uint8_t)a;
     c->me = (uint8_t)json_num(json_path(c->profile, "civ", "controller_address", NULL), 0xE0);
-    c->reply_timeout_ms = (int)json_num(json_path(c->profile, "civ", "reply_timeout_ms", NULL), 200);
-    if (json_get(conn, "reply_timeout_ms")) c->reply_timeout_ms = (int)json_num(json_get(conn, "reply_timeout_ms"), 200);
+    c->reply_timeout_ms = (int)json_int(json_path(c->profile, "civ", "reply_timeout_ms", NULL), 200, INT_MIN / 2, INT_MAX / 2);
+    if (json_get(conn, "reply_timeout_ms")) c->reply_timeout_ms = (int)json_int(json_get(conn, "reply_timeout_ms"), 200, INT_MIN / 2, INT_MAX / 2);
     if (c->radio == 0) {
         log_msg(c, RD_LOG_ERROR, "no CI-V address (profile civ.default_address or connection civ_address)");
         drv_close(c);
@@ -870,7 +871,7 @@ static int drv_open(const rd_host *host, const char *config_json, rd_ctx **out) 
     }
     param *mem = find_param(c, "memory.channel");
     if (mem && mem->track) {
-        mem->cached = (rd_value){mem->key, RD_TYPE_INT, {.i = (int64_t)json_num(json_path(c->profile, "capabilities", "memory_channels", "first", NULL), 1)}};
+        mem->cached = (rd_value){mem->key, RD_TYPE_INT, {.i = json_int(json_path(c->profile, "capabilities", "memory_channels", "first", NULL), 1, 0, 9999)}};
         mem->have = 1;
     }
     *out = c;
@@ -895,7 +896,7 @@ static int drv_describe(rd_ctx *c, char **out) {
     const json *pr = c->profile, *caps = json_get(pr, "capabilities"), *limits = json_get(caps, "limits");
     sbuf b;
     sb_init(&b);
-    sb_fmt(&b, "{\"catalog_version\":%d,\"identity\":{\"vendor\":", (int)json_num(json_get(pr, "catalog_version"), 1));
+    sb_fmt(&b, "{\"catalog_version\":%d,\"identity\":{\"vendor\":", (int)json_int(json_get(pr, "catalog_version"), 1, INT_MIN / 2, INT_MAX / 2));
     sb_str(&b, json_str(json_path(pr, "model", "vendor", NULL), ""));
     sb_raw(&b, ",\"model\":");
     sb_str(&b, json_str(json_path(pr, "model", "name", NULL), ""));
@@ -1058,7 +1059,7 @@ static int drv_action(rd_ctx *c, const char *name, const char *args_json, char *
             rc = set_err(c, RD_E_INTERNAL, "%s: bad data in profile", name);
         if (rc == RD_OK) {
             memcpy(d, data.b, data.n);
-            int preamble = (int)json_num(json_get(a, "preamble_fe_count"), 0);
+            int preamble = (int)json_int(json_get(a, "preamble_fe_count"), 0, INT_MIN / 2, INT_MAX / 2);
             rc = civ_write(c, &ac, d, data.n, preamble, preamble ? 3000 : 0);
         }
     }

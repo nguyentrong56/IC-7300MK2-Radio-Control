@@ -8,10 +8,13 @@ import { loadContracts, deriveCapabilities, deriveSafetyLimits } from "../../../
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../../..");
-const { catalog, policy, bandplan, profile } = loadContracts(root);
+const { catalog, policy, bandplan, profile, profiles } = loadContracts(root);
 const capabilities = deriveCapabilities(catalog, profile);
-const model = { catalog, capabilities, bandplan, safety_limits: deriveSafetyLimits(capabilities, bandplan), policy };
+// Every radio profile, for the mock device manager (npm run dev without a
+// device manager runs one mock radio per entry in MOCK_RADIOS).
+const profileCaps = Object.fromEntries(profiles.map(({ doc }) => [doc.profile_id, deriveCapabilities(catalog, doc)]));
+const model = { catalog, capabilities, profiles: profileCaps, bandplan, safety_limits: deriveSafetyLimits(capabilities, bandplan), policy };
 const out = join(here, "../src/generated/model.json");
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(model, null, 2) + "\n");
-console.log(`model.json: ${Object.keys(capabilities.params).length} params for ${capabilities.identity.model}`);
+console.log(`model.json: ${Object.values(profileCaps).map((c) => `${c.identity.model} (${Object.keys(c.params).length} params)`).join(", ")}`);

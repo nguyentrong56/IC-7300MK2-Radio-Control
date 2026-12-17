@@ -21,6 +21,7 @@ type rig struct {
 	th     *driver.Thread
 	inst   *driver.Instance
 	emu    *testenv.Emulator
+	snmp   *testenv.SNMPEmulator // radio B tests (snmp_test.go)
 	mu     sync.Mutex
 	events []driver.Event
 	logs   []string
@@ -136,7 +137,10 @@ func E(k, v string) driver.KeyValue {
 type capsDoc struct {
 	CatalogVersion int `json:"catalog_version"`
 	Identity       struct {
-		Vendor, Model, DriverID, ProfileID string
+		Vendor    string `json:"vendor"`
+		Model     string `json:"model"`
+		DriverID  string `json:"driver_id"`
+		ProfileID string `json:"profile_id"`
 	} `json:"identity"`
 	RXRanges []map[string]any          `json:"rx_ranges_hz"`
 	TXRanges []map[string]any          `json:"tx_ranges_hz"`

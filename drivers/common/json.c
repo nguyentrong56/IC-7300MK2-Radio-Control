@@ -383,9 +383,15 @@ void sb_str(sbuf *b, const char *s) {
     sb_raw(b, "\"");
 }
 
+long long json_int(const json *j, long long def, long long min, long long max) {
+    if (!j || j->type != JSON_NUMBER || !isfinite(j->num) || fabs(j->num) > 9e15) return def;
+    long long v = (long long)j->num;
+    return v < min || v > max ? def : v;
+}
+
 static void sb_num(sbuf *b, double v) {
     if (!isfinite(v)) sb_raw(b, "null");
-    else if (v == (double)(int64_t)v && fabs(v) < 9e15) sb_fmt(b, "%lld", (long long)v);
+    else if (fabs(v) < 9e15 && v == (double)(int64_t)v) sb_fmt(b, "%lld", (long long)v);
     else sb_fmt(b, "%.17g", v);
 }
 
