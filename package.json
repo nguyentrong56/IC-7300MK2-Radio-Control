@@ -2,7 +2,7 @@
   "name": "radio-control",
   "private": true,
   "type": "module",
-  "description": "Web control for HF radios: Next.js + Postgres, Go device manager, C drivers.",
+  "description": "Web control for HF radios: Next.js + Postgres, Go device manager, C drivers, CI-V emulator.",
   "workspaces": [
     "apps/*"
   ],
@@ -12,8 +12,10 @@
     "build": "npm run build -w @radio-control/web",
     "test": "npm test -w @radio-control/web",
     "typecheck": "npm run typecheck -w @radio-control/web",
+    "test:go": "node tools/go.mjs vet ./... && node tools/go.mjs test -race -count=1 ./...",
+    "emulator": "node tools/go.mjs --publish 50001,50002 run ./emulators/civ/cmd/civ-emulator",
     "smoke": "node tools/smoke-web.mjs",
-    "verify": "npm run check && npm run typecheck && npm test && npm run build && npm run smoke",
+    "verify": "npm run check && npm run typecheck && npm test && npm run test:go && npm run build && npm run smoke",
     "check:linux": "docker build -q -f tools/linux/Dockerfile -t radio-control-linux-check . && docker run --rm radio-control-linux-check"
   },
   "devDependencies": {

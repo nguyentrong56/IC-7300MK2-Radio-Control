@@ -14,8 +14,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Hamlib (rigctl checks the CI-V emulator)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libhamlib-utils
       - run: npm ci --no-fund --no-audit
       - run: npm run verify
+        env:
+          HAMLIB_REQUIRED: "1"
 
   linux-container:
     name: Verify in the Linux test container

@@ -13,6 +13,34 @@ The design is in [docs/architecture.md](docs/architecture.md).
 
 - Milestone 0: contracts (draft v1, under review).
 - Milestone 1: clickable UI against an in-memory mock of the device manager (ready for the first feedback round).
+- Milestone 2: IC-7300MK2 CI-V emulator with physics and fault injection. Hamlib `rigctl` drives it; the profile conformance suite passes against it. Our own driver comes in Milestone 3.
+
+## Running the emulator
+
+```bash
+npm run emulator
+```
+
+This uses Go if it is installed, otherwise the official Go image in Docker. The emulator listens for CI-V over TCP on port 50001 and serves its control API on http://localhost:50002. Pass flags after `--`, for example `npm run emulator -- -faults '{"drop_rate":0.05}'`; `-help` lists them.
+
+On Linux it can also create a virtual serial port that serial programs open like the radio's USB port:
+
+```bash
+go run ./emulators/civ/cmd/civ-emulator -pty /tmp/ic7300
+rigctl -m 3073 -r /tmp/ic7300 -s 115200 -c 0xB6 f      # Hamlib: read the frequency
+```
+
+The control API is for tests and for playing the part of someone at the radio:
+
+```bash
+curl localhost:50002/state                                                     # state and meters
+curl -X POST localhost:50002/panel -d '{"freq_hz": 7185000, "mode": "LSB"}'    # turn the dial
+curl -X PUT localhost:50002/faults -d '{"ng_rate": 0.1, "delay_ms": 50}'       # misbehave
+curl -X DELETE localhost:50002/faults
+curl 'localhost:50002/frames?n=20'                                             # recent CI-V traffic
+```
+
+Faults: `offline`, `drop_rate`, `ng_rate`, `corrupt_rate`, `garbage_rate`, `collision_rate`, `delay_ms`, `jitter_ms`, `swr` (force the antenna SWR) and `supply_v` (force the supply voltage).
 
 ## Running the UI
 
@@ -59,7 +87,9 @@ packages/radio-model/   parameter catalog, JSON schemas, policy, band plans, exa
 proto/radio/v1/         device manager API (protobuf / ConnectRPC)
 drivers/include/        radio_driver.h, the C driver ABI
 drivers/profiles/       per-radio driver profiles (icom/ic7300mk2.yaml)
-tools/                  contract checks, smoke test, Linux test container
+emulators/civ/          IC-7300MK2 CI-V emulator (Go); cmd/civ-emulator is the program
+conformance/            driver profile conformance suite (Go), against the emulator or a radio
+tools/                  contract checks, Go runner, smoke test, Linux test container
 docs/                   architecture and decisions
 ```
 
@@ -67,13 +97,13 @@ docs/                   architecture and decisions
 
 Linux is the reference platform: everything must pass on Linux. CI runs it on Ubuntu 24.04 (`.github/workflows/checks.yml`).
 
-On any machine with Docker, run everything in the Linux test container (Debian 12, GCC, Node 22):
+On any machine with Docker, run everything in the Linux test container (Debian 12, GCC, Node 22, Go, Hamlib):
 
 ```bash
 npm run check:linux
 ```
 
-That runs `npm run verify`, which you can also run directly (needs Node 22+ and a C compiler):
+That runs `npm run verify`, which you can also run directly. It needs Node 22+, a C compiler, and Go or Docker. Without Hamlib's `rigctl` the Hamlib check is skipped; the Linux container and CI require it.
 
 ```bash
 npm run verify
@@ -86,5 +116,16 @@ npm run verify
 | `npm run check` | Contracts agree with each other; the C ABI compiles; protobuf lints |
 | `npm run typecheck` | TypeScript |
 | `npm test` | Unit tests: safety kernel, policy, presets, command palette, helpers |
+| `npm run test:go` | Go vet and tests (race detector on): the emulator's CI-V framing, commands, physics, faults, transports and control API; Hamlib `rigctl` driving the emulator (Linux); the profile conformance suite |
 | `npm run build` | Production build |
 | `npm run smoke` | Starts the built app and drives the Control API over HTTP and SSE |
+
+### Conformance suite
+
+`conformance/` reads `drivers/profiles/icom/ic7300mk2.yaml` the way the driver will, sends every param, action and meter command with the profile's encoding, and checks the answers, the band edges and the meter calibration. By default it runs against an emulator in the same process. To run it against another target over CI-V/TCP (a running emulator, or the real radio behind a serial-to-TCP bridge):
+
+```bash
+CIV_TARGET=localhost:50001 node tools/go.mjs test -count=1 -v ./conformance
+```
+
+Against a real radio it skips transmitting and switching the radio off unless you set `CIV_ALLOW_TX=1` (use a dummy load) or `CIV_ALLOW_POWER=1`.
