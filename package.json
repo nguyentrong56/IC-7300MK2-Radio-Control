@@ -14,12 +14,15 @@
     "typecheck": "npm run typecheck -w @radio-control/web",
     "test:go": "node tools/go.mjs vet ./... && node tools/go.mjs test -race -count=1 ./...",
     "emulator": "node tools/go.mjs --publish 50001,50002 run ./emulators/civ/cmd/civ-emulator",
+    "stack": "node tools/stack.mjs",
+    "gen:proto": "node tools/gen-proto.mjs",
     "smoke": "node tools/smoke-web.mjs",
     "verify": "npm run check && npm run typecheck && npm test && npm run test:go && npm run build && npm run smoke",
     "check:linux": "docker build -q -f tools/linux/Dockerfile -t radio-control-linux-check . && docker run --rm radio-control-linux-check"
   },
   "devDependencies": {
     "@bufbuild/buf": "^1.47.2",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
     "ajv": "^8.17.1",
     "yaml": "^2.6.1"
   }

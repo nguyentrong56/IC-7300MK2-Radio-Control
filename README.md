@@ -13,7 +13,8 @@ The design is in [docs/architecture.md](docs/architecture.md).
 
 - Milestone 0: contracts (draft v1, under review).
 - Milestone 1: clickable UI against an in-memory mock of the device manager (ready for the first feedback round).
-- Milestone 2: IC-7300MK2 CI-V emulator with physics and fault injection. Hamlib `rigctl` drives it; the profile conformance suite passes against it. Our own driver comes in Milestone 3.
+- Milestone 2: IC-7300MK2 CI-V emulator with physics and fault injection. Hamlib `rigctl` drives it; the profile conformance suite passes against it.
+- Milestone 3: the `icom-civ` C driver and the Go device manager (safety kernel, dry run, read-back verify, rollback) behind ConnectRPC. The UI runs on it unchanged.
 
 ## Running the emulator
 
@@ -42,6 +43,19 @@ curl 'localhost:50002/frames?n=20'                                             #
 
 Faults: `offline`, `drop_rate`, `ng_rate`, `corrupt_rate`, `garbage_rate`, `collision_rate`, `delay_ms`, `jitter_ms`, `swr` (force the antenna SWR) and `supply_v` (force the supply voltage).
 
+## Running the whole stack
+
+The web app on the real device manager, C driver and emulator:
+
+```bash
+npm run stack                                              # terminal 1: emulator + device manager
+DEVICE_MANAGER_URL=http://127.0.0.1:50051 npm run dev      # terminal 2: the web app
+```
+
+`npm run stack` builds the driver and starts the CI-V emulator (ports 50001 and 50002) and the device manager (port 50051). It uses Go and a C compiler if installed, otherwise Docker. Turn the emulator's dial (`curl -X POST localhost:50002/panel -d '{"freq_hz": 7185000}'`) or inject faults to watch the UI follow, raise alarms and recover.
+
+The device manager is configured in `devicemanager/devicemanager.example.yaml`: radios, driver, profile, connection and safety limits (band plan, maximum power, SWR alarm, TX timeout). For the real radio on USB, copy it, set `connection: { transport: serial, port: /dev/ttyUSB0, baud: 115200 }` and run it with `STACK_CONFIG=your.yaml NO_EMULATOR=1 npm run stack`. That needs Go and a C compiler on the machine the radio is plugged into (Docker on macOS cannot reach USB devices); Linux is the reference. Replace the example band plan with your own first.
+
 ## Running the UI
 
 Needs Node 22+.
@@ -51,7 +65,7 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:3000. The radio is simulated: it has VFOs, memories, an S-meter with band activity (try 7.185, 14.200 or 10.000 MHz), TX meters, antenna SWR and a tuner. Nothing is saved yet: presets and the activity log live in memory until Milestone 4.
+Then open http://localhost:3000. Without `DEVICE_MANAGER_URL` the app runs on an in-memory mock radio: it has VFOs, memories, an S-meter with band activity (try 7.185, 14.200 or 10.000 MHz), TX meters, antenna SWR and a tuner. Nothing is saved yet: presets and the activity log live in memory until Milestone 4.
 
 What to try:
 
@@ -70,7 +84,7 @@ Until Milestone 4 adds accounts, the app runs as one local user. Environment var
 | `LOCAL_USER_ID` | `op1` | Shown in the activity log and control lease. |
 | `LOCAL_USER_LICENSED` | `true` | `false` blocks every transmit setting. |
 
-To pretend someone used the radio's front panel (the UI follows it):
+To pretend someone used the radio's front panel on the mock (the UI follows it; on the real stack use the emulator's `/panel` instead):
 
 ```bash
 curl -X POST localhost:3000/api/radios/hf-1/dev/panel -H 'content-type: application/json' -d '{"changes":{"rx.freq_hz":14074000}}'
@@ -80,16 +94,19 @@ curl -X POST localhost:3000/api/radios/hf-1/dev/panel -H 'content-type: applicat
 
 ```
 apps/web/               Next.js UI and Control API
-  src/server/           Control API core, device manager interface, mock device manager
+  src/server/           Control API core, device manager interface, mock and ConnectRPC device managers
   src/app/api/          HTTP + SSE routes (thin wrappers)
   src/components/       the radio console
 packages/radio-model/   parameter catalog, JSON schemas, policy, band plans, examples
 proto/radio/v1/         device manager API (protobuf / ConnectRPC)
 drivers/include/        radio_driver.h, the C driver ABI
+drivers/icom-civ/       the CI-V driver (C), driven by the profile
 drivers/profiles/       per-radio driver profiles (icom/ic7300mk2.yaml)
+devicemanager/          Go device manager: driver loader, safety kernel, API server, cmd/device-manager
+gen/radio/v1/           generated Go for the API (npm run gen:proto; TypeScript in apps/web/src/generated)
 emulators/civ/          IC-7300MK2 CI-V emulator (Go); cmd/civ-emulator is the program
 conformance/            driver profile conformance suite (Go), against the emulator or a radio
-tools/                  contract checks, Go runner, smoke test, Linux test container
+tools/                  contract checks, Go runner, stack launcher, code generation, smoke test, Linux test container
 docs/                   architecture and decisions
 ```
 
@@ -113,12 +130,14 @@ npm run verify
 
 | Command | What it checks |
 |---|---|
-| `npm run check` | Contracts agree with each other; the C ABI compiles; protobuf lints |
+| `npm run check` | Contracts agree with each other; the C ABI compiles; protobuf lints; the generated TypeScript client is current |
 | `npm run typecheck` | TypeScript |
-| `npm test` | Unit tests: safety kernel, policy, presets, command palette, helpers |
-| `npm run test:go` | Go vet and tests (race detector on): the emulator's CI-V framing, commands, physics, faults, transports and control API; Hamlib `rigctl` driving the emulator (Linux); the profile conformance suite |
+| `npm test` | Unit tests: mock safety kernel, policy, presets, command palette, the ConnectRPC client's mapping, helpers |
+| `npm run test:go` | Go vet and tests (race detector on): the emulator; Hamlib `rigctl` driving the emulator (Linux); the profile conformance suite; the C driver against the emulator (built with `-Werror`); the safety kernel and the API end to end |
 | `npm run build` | Production build |
-| `npm run smoke` | Starts the built app and drives the Control API over HTTP and SSE |
+| `npm run smoke` | Starts the built app and drives the Control API over HTTP and SSE, first on the mock, then on the real stack (`SMOKE_MOCK_ONLY=1` skips that) |
+
+After changing `proto/radio/v1/radio.proto`, regenerate the Go and TypeScript code with `npm run gen:proto`.
 
 ### Conformance suite
 

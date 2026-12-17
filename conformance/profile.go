@@ -51,7 +51,9 @@ type Param struct {
 	Scale    []float64      `yaml:"scale"`
 	Readback string         `yaml:"readback"`
 	Part     string         `yaml:"part"`
-	Verify   bool           `yaml:"verify"`
+	// Commands sent after a successful write.
+	AfterWrite []string `yaml:"after_write"`
+	Verify     bool     `yaml:"verify"`
 }
 
 // Action is a command with no value to read back.

@@ -19,7 +19,7 @@ package radio.v1;
 
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/radio-control/device-manager/gen/radio/v1;radiov1";
+option go_package = "radiocontrol/gen/radio/v1;radiov1";
 
 // ------------------------------------------------------------------ service
 

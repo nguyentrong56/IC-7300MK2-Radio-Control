@@ -2,8 +2,14 @@
 // End-to-end smoke test of the built web app: starts `next start`, then
 // drives the Control API over HTTP and SSE the way the browser does.
 // Run after `npm run build`.   Usage: npm run smoke
+//
+// It runs twice with the same checks: on the mock device manager, then on
+// the real one (tools/stack.mjs: CI-V emulator <- icom-civ C driver <- Go
+// device manager, over ConnectRPC). SMOKE_MOCK_ONLY=1 skips the second.
 
 import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,14 +25,51 @@ const fail = (msg) => {
 };
 const expect = (cond, msg, detail) => (cond ? ok(msg) : fail(`${msg}${detail !== undefined ? `: ${JSON.stringify(detail)}` : ""}`));
 
-const server = spawn(join(root, "node_modules/.bin/next"), ["start", "-p", String(port), "-H", "127.0.0.1"], {
-  cwd: join(root, "apps/web"),
-  env: { ...process.env, NODE_ENV: "production" },
-  stdio: ["ignore", "pipe", "pipe"],
-});
+const STACK_BASE = 51000; // emulator 51001, its control API 51002, device manager 51051
+let server;
 let log = "";
-server.stdout.on("data", (d) => (log += d));
-server.stderr.on("data", (d) => (log += d));
+
+function startWeb(env) {
+  log = "";
+  server = spawn(join(root, "node_modules/.bin/next"), ["start", "-p", String(port), "-H", "127.0.0.1"], {
+    cwd: join(root, "apps/web"),
+    env: { ...process.env, NODE_ENV: "production", ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  server.stdout.on("data", (d) => (log += d));
+  server.stderr.on("data", (d) => (log += d));
+}
+
+async function stopWeb() {
+  if (!server || server.exitCode !== null) return;
+  server.kill("SIGTERM");
+  await once(server, "exit");
+}
+
+/** Starts the emulator and device manager; resolves when the device manager answers. */
+async function startStack() {
+  const stack = spawn("node", [join(root, "tools/stack.mjs")], {
+    cwd: root,
+    env: { ...process.env, STACK_PORT_BASE: String(STACK_BASE) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  stack.stdout.on("data", (d) => (out += d));
+  stack.stderr.on("data", (d) => (out += d));
+  // The first run builds the driver and binaries (in Docker without Go).
+  for (let i = 0; i < 900; i++) {
+    if (stack.exitCode !== null) throw new Error(`stack exited:\n${out}`);
+    try {
+      const r = await fetch(`http://127.0.0.1:${STACK_BASE + 51}/healthz`);
+      if (r.ok) return stack;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  stack.kill("SIGTERM");
+  throw new Error(`device manager did not start:\n${out}`);
+}
 
 async function waitForServer() {
   for (let i = 0; i < 100; i++) {
@@ -99,8 +142,17 @@ async function collectEvents(client, ms, during) {
   return { events, contentType: res.headers.get("content-type") };
 }
 
-try {
-  console.log(`Smoke test against next start on ${base}`);
+/** Pretends someone used the radio's own front panel. */
+async function panel(mode, a, changes) {
+  if (mode === "mock") return a.post("/api/radios/hf-1/dev/panel", { changes });
+  await fetch(`http://127.0.0.1:${STACK_BASE + 2}/panel`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ freq_hz: changes["rx.freq_hz"] }),
+  });
+}
+
+async function checks(mode) {
   await waitForServer();
 
   const page = await fetch(`${base}/`).then((r) => r.text());
@@ -112,9 +164,19 @@ try {
 
   const devices = await a.get("/api/radios");
   expect(devices.length === 1 && devices[0].model === "IC-7300MK2", "lists the radio", devices);
+  expect(devices[0].driver_id === (mode === "mock" ? "mock" : "icom-civ"), `talks to the ${mode === "mock" ? "mock" : "real"} device manager`, devices[0].driver_id);
 
   const snap = await a.get("/api/radios/hf-1");
   expect(snap.capabilities.params["rx.freq_hz"] && snap.state.version >= 1, "snapshot has capabilities and state");
+  if (mode !== "mock") {
+    // The C driver and the web build (packages/radio-model/derive.mjs) read
+    // the same profile: they must agree on what the radio can do.
+    const derived = JSON.parse(readFileSync(join(root, "apps/web/src/generated/model.json"), "utf8")).capabilities;
+    const sorted = (o) => (o && typeof o === "object" && !Array.isArray(o) ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sorted(o[k])])) : Array.isArray(o) ? o.map(sorted) : o);
+    const strip = (c) => sorted({ ...c, identity: { ...c.identity, driver_version: undefined } });
+    const same = JSON.stringify(strip(snap.capabilities)) === JSON.stringify(strip(derived));
+    expect(same, "driver capabilities match the profile as the web app reads it");
+  }
 
   let r = await a.change({ "rx.freq_hz": 7074000, mode: "LSB" });
   expect(r.result.status === "applied", "rx changeset applied", r);
@@ -151,15 +213,34 @@ try {
   expect(saved.body.values?.mode === "CW", "saves a preset", saved.body);
   await fetch(`${base}/api/radios/hf-1/presets/${saved.body.id}`, { method: "DELETE", headers: { cookie: a.cookie } });
 
-  const { events, contentType } = await collectEvents(a, 900, () => a.post("/api/radios/hf-1/dev/panel", { changes: { "rx.freq_hz": 14074000 } }));
+  const { events, contentType } = await collectEvents(a, 1200, () => panel(mode, a, { "rx.freq_hz": 14074000 }));
   expect(contentType?.startsWith("text/event-stream"), "events stream is SSE");
   expect(events[0]?.type === "snapshot", "stream starts with a snapshot");
   expect(events.some((e) => e.type === "telemetry" && typeof e.data.meters["meter.signal_dbm"] === "number"), "stream carries meters");
   expect(events.some((e) => e.type === "state_changed" && e.data.source === "radio_panel"), "stream carries front-panel changes");
-} catch (e) {
-  fail(e.message);
-} finally {
-  server.kill("SIGTERM");
+}
+
+for (const mode of process.env.SMOKE_MOCK_ONLY ? ["mock"] : ["mock", "device-manager"]) {
+  let stack = null;
+  try {
+    let env = {};
+    if (mode === "device-manager") {
+      console.log("\nStarting the CI-V emulator and the device manager…");
+      stack = await startStack();
+      env = { DEVICE_MANAGER_URL: `http://127.0.0.1:${STACK_BASE + 51}` };
+    }
+    console.log(`Smoke test (${mode}) against next start on ${base}`);
+    startWeb(env);
+    await checks(mode);
+  } catch (e) {
+    fail(e.message);
+  } finally {
+    await stopWeb();
+    if (stack && stack.exitCode === null) {
+      stack.kill("SIGTERM");
+      await once(stack, "exit");
+    }
+  }
 }
 
 console.log(failures ? `\n${failures} smoke check(s) failed.` : "\nSmoke test passed.");

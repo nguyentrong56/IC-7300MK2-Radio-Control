@@ -6,5 +6,5 @@ build
 .env*
 apps/web/.next
 apps/web/next-env.d.ts
-apps/web/src/generated
+apps/web/src/generated/model.json
 *.tsbuildinfo

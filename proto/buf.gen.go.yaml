@@ -1,0 +1,9 @@
+# Go for the device manager (npm run gen:proto).
+version: v2
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: .
+    opt: module=radiocontrol
+  - local: ["go", "tool", "protoc-gen-connect-go"]
+    out: .
+    opt: module=radiocontrol

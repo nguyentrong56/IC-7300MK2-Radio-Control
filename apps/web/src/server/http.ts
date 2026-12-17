@@ -37,7 +37,7 @@ export async function handle(fn: () => Promise<unknown>): Promise<Response> {
   } catch (e) {
     if (e instanceof ControlApiError) return Response.json({ error: e.message }, { status: e.status });
     if (e instanceof DeviceManagerError)
-      return Response.json({ error: e.message }, { status: e.code === "NOT_FOUND" ? 404 : 400 });
+      return Response.json({ error: e.message }, { status: { NOT_FOUND: 404, INVALID_ARGUMENT: 400, UNAVAILABLE: 503 }[e.code] });
     console.error(e);
     return Response.json({ error: "Internal error" }, { status: 500 });
   }

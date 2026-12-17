@@ -99,6 +99,31 @@ Still to check on the real radio, and marked VERIFY in the code:
 - Whether `08 <channel>` only selects a memory channel, or also enters memory mode. The emulator only selects; `memory.write` (`08 ch`, then `09`) relies on this.
 - How the `1A 03` filter-width index maps to hertz. The emulator uses 50 Hz steps up to 500 Hz and 100 Hz steps up to 3600 Hz (AM: 200 Hz steps); the profile does not define this yet.
 
+## Milestone 3: icom-civ driver and device manager
+
+The real path now runs end to end: browser → Control API → ConnectRPC → Go device manager → C driver → CI-V → emulator (or the radio). The web app picks it with `DEVICE_MANAGER_URL`; without it, it keeps using the mock. No UI code had to change to swap them. The one addition is that the UI now shows the connection state, which the mock never changed.
+
+| Piece | Where | Notes |
+|---|---|---|
+| C driver | `drivers/icom-civ/` | Implements `radio_driver.h` from the profile alone: every encoding (`freq_bcd5`, `level_0_255`, `mode_filter`, `data_filter`, `rit_offset`, `bcd2`, `filter_width_index`, ...), actions, meters with calibration, transceive. CI-V over TCP or serial; skips echoes, drops collisions; link state ONLINE/DEGRADED/OFFLINE; polls fast keys every 250 ms and settings every 2 s; meters every 200 ms while someone watches. No dependencies (own small JSON reader). Builds warning-free with GCC and clang (`-Wall -Wextra -Wpedantic -Werror`); exports only `rd_get_driver`. |
+| Driver loader | `devicemanager/driver/` | Loads drivers with `dlopen` (cgo), checks the ABI version, runs each driver instance on one locked OS thread as the ABI requires. |
+| Safety kernel | `devicemanager/manager/` | The same rules as the mock, now in Go: capabilities, types, ranges and steps (per mode), power limits, band plan (with split and ⊿TX), control lease, expected version, rate limit. Apply writes in a safe order (unkey first, mode before filter, key last), reads everything back, verifies, checks SWR after keying, and rolls back on failure. TX timeout, lease expiry and leaving the band plan unkey with source `SAFETY`. Alarms: `HIGH_SWR`, `LOW_SUPPLY_VOLTAGE`, `LINK_LOST`, `TX_OUTSIDE_BAND_PLAN`. |
+| API | `devicemanager/server/`, `gen/radio/v1/` | ConnectRPC (Connect, gRPC and gRPC-Web). `Subscribe` starts with a snapshot (connection, control lease, active alarms), so a client that connects late knows about an alarm already on. |
+| Program and config | `devicemanager/cmd/device-manager/`, `devicemanager/devicemanager.example.yaml` | Devices, drivers, profiles, connection (TCP or serial) and safety limits per device. On shutdown it releases PTT before closing the radios. |
+| Web client | `apps/web/src/server/remote-device-manager.ts` | Implements the `DeviceManager` interface over ConnectRPC; reconnects after a device-manager restart; reports it unreachable instead of failing. |
+
+Profile changes found while writing the driver:
+
+- `rx.bandwidth_hz` now defines the `1A 03` index-to-hertz table (`widths`, per mode) and the modes without a width (FM). The limits follow the table: 100–3600 Hz in 100 Hz steps.
+- `memory.channel` selects the channel and then copies it to the VFO (`after_write: ["0A"]`), so the radio stays in VFO mode. The conformance suite now sends `after_write` too.
+
+Checks:
+
+- Driver tests (`devicemanager/driver`) against the emulator: describe, read and write every key, VFOs and memories, every error status, transmit and tune, transceive and telemetry, link loss and power.
+- Safety kernel tests (`devicemanager/manager`) follow the mock's tests one for one, against the C driver and the emulator.
+- API tests (`devicemanager/server`) over HTTP with the generated client.
+- `npm run smoke` runs the same end-to-end checks twice: on the mock, then on the real stack. It also checks that the driver's capabilities match the profile as the web app reads it.
+
 ## Decisions
 
 | # | Decision | Status |
@@ -113,8 +138,11 @@ Still to check on the real radio, and marked VERIFY in the code:
 | 8 | Linux is the reference platform for builds and all tests | decided |
 | 9 | Only writable settings move the state version; status and meters do not, so they never cause `VERSION_CONFLICT` | decided (M1) |
 | 10 | Safety-kernel actions (TX timeout, lease expiry) are reported with change source `SAFETY` | decided (M1) |
-| 11 | The CI-V emulator and the conformance suite are in Go, in one module at the repository root (`radiocontrol`), which the Go device manager will join | proposed (M2) |
+| 11 | The CI-V emulator, the conformance suite and the device manager are in Go, in one module at the repository root (`radiocontrol`) | decided (M3) |
 | 12 | Hamlib `rigctl` is the outside check that the emulator behaves like the radio | decided (M2) |
+| 13 | Drivers are interpreters of their profile: a new radio on a known protocol is a new profile, not new C | proposed (M3) |
+| 14 | The device manager talks ConnectRPC; generated code (Go and TypeScript) is committed, and `npm run check` fails if the TypeScript is stale | decided (M3) |
+| 15 | `radio.powered` comes from the link state, so it is true exactly when the radio answers | decided (M3) |
 
 ## Milestones
 
@@ -122,8 +150,8 @@ Still to check on the real radio, and marked VERIFY in the code:
 |---|---|---|
 | 0 | Contracts | Reviewed and frozen at v1; `npm run check` passes; profile entries verified against Icom's CI-V Reference Guide |
 | 1 | Clickable UI against an in-memory mock of the device manager | Operators can tune, change mode, use presets; first feedback round (built; feedback pending) |
-| 2 | CI-V emulator with physics and fault injection | Hamlib `rigctl` and our driver both work against it (built; rigctl and the profile conformance suite pass, our driver is Milestone 3) |
-| 3 | icom-civ driver + device manager core (safety kernel, dry-run, verify) | Conformance suite passes on the emulator; UI swaps mock for real with no UI changes |
+| 2 | CI-V emulator with physics and fault injection | Hamlib `rigctl` and our driver both work against it (done) |
+| 3 | icom-civ driver + device manager core (safety kernel, dry-run, verify) | Conformance suite passes on the emulator; UI swaps mock for real with no UI changes (built; both pass) |
 | 4 | Platform: auth, roles, Postgres, presets, audit, alarms, history, approvals | Full workflow tested end to end |
 | 5 | Emulator B (SNMP) + snmp-generic driver; hardening | Radio B works by adding a profile only |
 | 6 | Real IC-7300MK2 on the bench | Conformance suite passes on hardware |
@@ -132,7 +160,6 @@ Still to check on the real radio, and marked VERIFY in the code:
 
 ## Open items for freezing v1
 
-- Verify the 13 profile entries marked `verify: true` against the IC-7300MK2 CI-V Reference Guide and the real radio, plus the two emulator VERIFY items (memory select, filter-width table).
-- Define the `1A 03` index-to-hertz table in the profile (`filter_width_index`).
+- Verify the profile entries marked `verify: true` against the IC-7300MK2 CI-V Reference Guide and the real radio, including the two items found in Milestone 2: memory select (`08`, now followed by `0A`) and the filter-width table, now defined in the profile.
 - Replace the example band plan with your country and license class.
-- Confirm decision 2 (Go device manager).
+- Confirm decision 2 (Go device manager): it is built and tested.

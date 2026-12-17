@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import model from "@/generated/model.json";
 import { formatValue } from "@/lib/radio";
-import type { ActionResult, Alarm, ChangesetResult, ControlLease, DiffEntry, Model, Values, Violation } from "@/lib/types";
+import type { ActionResult, Alarm, ChangesetResult, ConnectionState, ControlLease, DiffEntry, Model, Values, Violation } from "@/lib/types";
 import type { AuditEntry, ControlEvent, LocalUser, Preset, PresetGroup, Snapshot } from "@/server/control-api";
 
 export const MODEL = model as unknown as Model;
@@ -77,6 +77,9 @@ export function useRadio(initial: Snapshot) {
   const [holderId, setHolderId] = useState<string | null>(null);
   const [user, setUser] = useState<LocalUser>(initial.user);
   const [live, setLive] = useState(false);
+  // How the device manager reaches the radio (or "offline" when the Control
+  // API cannot reach the device manager).
+  const [connection, setConnection] = useState<{ state: ConnectionState; detail?: string }>({ state: initial.device.connection_state });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
 
@@ -110,8 +113,11 @@ export function useRadio(initial: Snapshot) {
       if (cancelled) return;
       es = new EventSource(`/api/radios/${encodeURIComponent(deviceId)}/events`);
       const on = <T,>(type: string, fn: (data: T) => void) => es!.addEventListener(type, (ev) => fn(JSON.parse((ev as MessageEvent).data) as T));
-      on("snapshot", (s: Snapshot) => {
+      let connected = initial.device.connection_state === "online" || initial.device.connection_state === "degraded";
+      const applySnapshot = (s: Snapshot) => {
         setSnap(s);
+        setConnection({ state: s.device.connection_state });
+        connected = s.device.connection_state === "online" || s.device.connection_state === "degraded";
         setValues(s.state.values);
         setMeters(s.state.meters);
         setLease(s.lease);
@@ -120,6 +126,20 @@ export function useRadio(initial: Snapshot) {
         setFeed((f) => mergeFeed(s.audit.map((a) => auditToFeed(a, s.user)), f));
         version.current = s.state.version;
         setLive(true);
+      };
+      on("snapshot", applySnapshot);
+      on("connection_changed", (e: Extract<ControlEvent, { type: "connection_changed" }>) => {
+        setConnection({ state: e.state, detail: e.detail });
+        const up = e.state === "online" || e.state === "degraded";
+        if (up && !connected) {
+          // Back after an outage: reload everything (a restarted device
+          // manager starts its state version over).
+          fetch(`/api/radios/${encodeURIComponent(deviceId)}`)
+            .then((r) => (r.ok ? (r.json() as Promise<Snapshot>) : null))
+            .then((s) => s && !cancelled && applySnapshot(s))
+            .catch(() => {});
+        }
+        connected = up;
       });
       on("state_changed", (e: Extract<ControlEvent, { type: "state_changed" }>) => {
         version.current = Math.max(version.current, e.version);
@@ -348,7 +368,9 @@ export function useRadio(initial: Snapshot) {
     [ask, deviceId],
   );
 
-  const shown = useMemo(() => ({ ...values, ...overlay }), [values, overlay]);
+  // Nothing can be changed while the radio cannot be reached.
+  const reachable = connection.state === "online" || connection.state === "degraded";
+  const shown = useMemo<Values>(() => ({ ...values, ...overlay, ...(reachable ? {} : { "radio.powered": false }) }), [values, overlay, reachable]);
   const othersHaveControl = !!lease && !!holderId && lease.holder_id !== holderId;
   const readOnly = user.role === "viewer" || othersHaveControl;
 
@@ -363,6 +385,7 @@ export function useRadio(initial: Snapshot) {
     feed,
     user,
     live,
+    connection,
     holderId,
     hasControl: !!lease && lease.holder_id === holderId,
     othersHaveControl,

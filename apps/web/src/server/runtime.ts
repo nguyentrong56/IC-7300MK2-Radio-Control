@@ -6,6 +6,7 @@ import type { Model, Role } from "@/lib/types";
 import { ControlApi, type LocalUser } from "./control-api";
 import type { DeviceManager } from "./device-manager";
 import { MockDeviceManager } from "./mock/mock-device-manager";
+import { RemoteDeviceManager } from "./remote-device-manager";
 import { SEED_PRESETS } from "./seed-presets";
 
 export const DEFAULT_DEVICE_ID = "hf-1";
@@ -33,11 +34,23 @@ function localUser(): LocalUser {
   };
 }
 
+/**
+ * DEVICE_MANAGER_URL (for example http://127.0.0.1:50051) connects to the
+ * Go device manager and through it to a radio or the emulator. Without it
+ * the app runs on the in-memory mock radio.
+ */
 export function runtime(): Runtime {
   if (!g.__radioRuntime) {
-    // DEVICE_MANAGER=mock is the only option until Milestone 3 adds the ConnectRPC client.
-    const mock = new MockDeviceManager(model as unknown as Model, { deviceId: DEFAULT_DEVICE_ID, autoTick: true });
-    g.__radioRuntime = { dm: mock, mock, api: new ControlApi(mock, model as unknown as Model, localUser(), SEED_PRESETS) };
+    const url = process.env.DEVICE_MANAGER_URL?.trim();
+    let dm: DeviceManager;
+    let mock: MockDeviceManager | null = null;
+    if (url) {
+      dm = new RemoteDeviceManager({ baseUrl: url });
+    } else {
+      mock = new MockDeviceManager(model as unknown as Model, { deviceId: DEFAULT_DEVICE_ID, autoTick: true });
+      dm = mock;
+    }
+    g.__radioRuntime = { dm, mock, api: new ControlApi(dm, model as unknown as Model, localUser(), SEED_PRESETS) };
   }
   return g.__radioRuntime;
 }

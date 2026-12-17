@@ -1,0 +1,26 @@
+# Device manager config: one IC-7300MK2, here the CI-V emulator
+# (npm run stack starts both). Relative paths are relative to this file;
+# ${VAR} and ${VAR:-default} are replaced from the environment.
+#
+# For a real radio on USB use:
+#   connection: { transport: serial, port: /dev/ttyUSB0, baud: 115200 }
+
+listen: ${DEVICE_MANAGER_LISTEN:-127.0.0.1:50051}
+catalog: ../packages/radio-model/catalog.yaml
+drivers_dir: ../build/drivers
+profiles_dir: ../drivers/profiles
+
+devices:
+  - id: hf-1
+    name: IC-7300MK2
+    driver: icom-civ
+    profile: icom-ic7300mk2
+    connection: { transport: tcp, host: 127.0.0.1, port: ${EMULATOR_PORT:-50001} }
+    safety:
+      # EXAMPLE band plan: replace it with your own country and license.
+      bandplan: ../packages/radio-model/bandplans/example-us-extra.yaml
+      max_tx_power_w: 100
+      max_commands_per_second: 20
+      swr_alarm: 3
+      min_supply_v: 11.5
+      tx_timeout_seconds: 120

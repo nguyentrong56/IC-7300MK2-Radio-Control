@@ -1,9 +1,9 @@
 // The device manager as the Control API sees it: one method per RPC in
 // proto/radio/v1/radio.proto (RadioService).
 //
-// Milestone 1 uses MockDeviceManager (in memory). Milestone 3 adds a
-// ConnectRPC client for the Go device manager that implements this same
-// interface, so nothing above this file changes.
+// MockDeviceManager (in memory) and RemoteDeviceManager (the Go device
+// manager over ConnectRPC) both implement it, so nothing above this file
+// knows which one it talks to. runtime.ts picks one.
 
 import type {
   ActionResult,
@@ -59,7 +59,7 @@ export interface DeviceManager {
 
 export class DeviceManagerError extends Error {
   constructor(
-    public code: "NOT_FOUND" | "INVALID_ARGUMENT",
+    public code: "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAVAILABLE",
     message: string,
   ) {
     super(message);

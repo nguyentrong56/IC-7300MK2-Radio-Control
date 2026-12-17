@@ -5,7 +5,7 @@ import type { Snapshot } from "@/server/control-api";
 import { FrequencyDisplay } from "./FrequencyDisplay";
 import { BandBar, MetersPanel, ModePanel, ReceivePanel, SystemPanel, TransmitPanel, VfoPanel, useBandMemory } from "./Panels";
 import { ActivityPanel, CommandPalette, ConfirmDialog, PresetsPanel, Toasts } from "./Side";
-import { useRadio } from "./useRadio";
+import { useRadio, type RadioApi } from "./useRadio";
 
 export function Console({ initial }: { initial: Snapshot }) {
   const api = useRadio(initial);
@@ -48,9 +48,7 @@ export function Console({ initial }: { initial: Snapshot }) {
         </div>
         <div className="status">
           {tx && <span className="on-air" role="status">ON AIR</span>}
-          <span className={`conn ${api.live && powered ? "ok" : "bad"}`} title={api.live ? "Live connection to the Control API" : "Reconnecting…"}>
-            {!api.live ? "Reconnecting…" : powered ? "Online" : "Radio off"}
-          </span>
+          <ConnectionBadge api={api} powered={powered} />
           <ControlBadge api={api} />
           <span className="pill" title="Your role">
             {api.user.id} · {api.user.role}
@@ -121,6 +119,24 @@ function ControlBadge({ api }: { api: ReturnType<typeof useRadio> }) {
   return (
     <span className="pill" title="Nobody has control. Your first change takes it.">
       Control free
+    </span>
+  );
+}
+
+function ConnectionBadge({ api, powered }: { api: RadioApi; powered: boolean }) {
+  const { state, detail } = api.connection;
+  let label = "Online";
+  let title = "Connected to the radio";
+  let ok = true;
+  if (!api.live) [label, title, ok] = ["Reconnecting…", "Reconnecting to the Control API", false];
+  else if (state === "offline" && detail && !detail.includes("switched off")) [label, title, ok] = ["Offline", detail, false];
+  else if (state === "connecting") [label, title, ok] = ["Connecting…", "Reaching the radio", false];
+  else if (state === "disabled") [label, title, ok] = ["Disabled", "This radio is disabled in the device manager", false];
+  else if (!powered) [label, title, ok] = ["Radio off", "The radio is switched off", false];
+  else if (state === "degraded") [label, title, ok] = ["Slow link", detail ?? "The radio is slow to answer", true];
+  return (
+    <span className={`conn ${ok ? "ok" : "bad"}`} title={title}>
+      {label}
     </span>
   );
 }

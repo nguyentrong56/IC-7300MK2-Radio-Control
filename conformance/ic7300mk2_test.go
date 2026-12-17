@@ -128,6 +128,11 @@ func TestParams(t *testing.T) {
 				if err := tg.c.Set(write...); err != nil {
 					t.Fatalf("write % X: %v", write, err)
 				}
+				for _, after := range param.AfterWrite {
+					if err := tg.c.Set(Bytes(after)...); err != nil {
+						t.Fatalf("after write % X: %s: %v", write, after, err)
+					}
+				}
 				if param.Read == "" || param.Readback == "track" {
 					continue
 				}

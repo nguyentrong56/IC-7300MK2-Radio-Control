@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "web-device-manager",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "DEVICE_MANAGER_URL=http://127.0.0.1:50051 npx -w @radio-control/web next dev -p 3001"],
+      "port": 3001
     }
   ]
 }

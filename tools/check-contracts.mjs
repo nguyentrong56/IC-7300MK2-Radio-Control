@@ -2,7 +2,7 @@
 // Checks that the Milestone 0 contracts are valid and agree with each other:
 //   catalog <-> schemas <-> policy <-> driver profile <-> band plan <-> examples
 //   C ABI header compiles and a smoke driver runs
-//   protobuf API lints and builds
+//   protobuf API lints and builds, and the generated client is current
 // Usage: npm run check
 
 import { readFileSync, readdirSync, mkdtempSync } from "node:fs";
@@ -160,6 +160,17 @@ for (const cmd of [["lint"], ["build"]]) {
   } catch (e) {
     fail(`buf ${cmd[0]}`, (e.stdout?.toString() + e.stderr?.toString()).trim() || e.message);
   }
+}
+
+// The committed TypeScript client must match the proto (npm run gen:proto).
+try {
+  const out = mkdtempSync(join(tmpdir(), "rc-proto-"));
+  execFileSync(buf, ["generate", "proto", "--template", "proto/buf.gen.es.yaml", "-o", out], { cwd: root, stdio: "pipe" });
+  const rel = "apps/web/src/generated/radio/v1/radio_pb.ts";
+  if (readFileSync(join(out, rel), "utf8") === readFileSync(p(rel), "utf8")) ok("generated TypeScript is up to date");
+  else fail(rel, "out of date: run npm run gen:proto");
+} catch (e) {
+  fail("buf generate", (e.stdout?.toString() + e.stderr?.toString()).trim() || e.message);
 }
 
 console.log(failures ? `\n${failures} problem(s) found.` : "\nAll contracts consistent.");

@@ -43,6 +43,13 @@ civ:
 #   data_filter    data mode flag + filter: 00 00 = off, 01 01..03 = on with
 #                  FIL1..3 (Hamlib sends the same for 1A 06)
 #   mode_filter    mode code + filter code (FIL1..3 = 01..03)
+#   bcd2           2-byte BCD number, most significant byte first
+#   filter_width_index  one BCD byte indexing the radio's width table (`widths`)
+#
+# A code table whose names are all numbers ("0", "20") gives an int value;
+# otherwise the value is the code name (an enum). `after_write` lists
+# commands sent after a successful write. `readback: track` means the radio
+# cannot report the value, so the driver remembers what it last wrote.
 
 params:
   rx.freq_hz:       { read: "03", write: "05", encode: freq_bcd5 }
@@ -52,7 +59,7 @@ params:
   rit.offset_hz:    { read: "21 00", write: "21 00", encode: rit_offset }
   rit.enabled:      { read: "21 01", write: "21 01", encode: onoff }
   xit.enabled:      { read: "21 02", write: "21 02", encode: onoff }    # Icom calls this ⊿TX
-  memory.channel:   { write: "08", encode: bcd2, readback: track }
+  memory.channel:   { write: "08", encode: bcd2, readback: track, after_write: ["0A"], verify: true }   # select, then copy to the VFO
   mode:
     read: "04"
     write: "06"
@@ -60,7 +67,16 @@ params:
     codes: { LSB: 0x00, USB: 0x01, AM: 0x02, CW: 0x03, RTTY: 0x04, FM: 0x05, CW_R: 0x07, RTTY_R: 0x08 }
   rx.filter:        { read: "04", write: "06", encode: mode_filter, part: filter, codes: { FIL1: 0x01, FIL2: 0x02, FIL3: 0x03 } }
   mode.data:        { read: "1A 06", write: "1A 06", encode: data_filter, verify: true }
-  rx.bandwidth_hz:  { read: "1A 03", write: "1A 03", encode: filter_width_index, verify: true }
+  rx.bandwidth_hz:
+    read: "1A 03"
+    write: "1A 03"
+    encode: filter_width_index
+    # Index (one BCD byte) to hertz, per mode. Segments are [first index, hertz at it, hertz per step].
+    widths:
+      default: { segments: [[0, 50, 50], [10, 600, 100]], last_index: 40 }
+      AM: { segments: [[0, 200, 200]], last_index: 49 }
+    no_width_modes: [FM]   # fixed filters: the radio refuses 1A 03
+    verify: true
   rx.af_gain_pct:   { read: "14 01", write: "14 01", encode: level_0_255, scale: [0, 100] }
   rx.rf_gain_pct:   { read: "14 02", write: "14 02", encode: level_0_255, scale: [0, 100] }
   rx.squelch_pct:   { read: "14 03", write: "14 03", encode: level_0_255, scale: [0, 100] }
@@ -145,7 +161,7 @@ capabilities:
     rx.freq_hz: { min: 30000, max: 74800000, step: 1 }
     tx.freq_hz: { min: 30000, max: 74800000, step: 1 }
     rit.offset_hz: { min: -9999, max: 9999, step: 1 }
-    rx.bandwidth_hz: { min: 50, max: 3600, step: 50 }
+    rx.bandwidth_hz: { min: 100, max: 3600, step: 100 }
     tx.power_w: { min: 2, max: 100, step: 1, per_mode: { AM: { min: 1, max: 25 } } }
     rx.atten_db: { min: 0, max: 20, step: 20 }
     memory.channel: { min: 1, max: 99, step: 1 }
