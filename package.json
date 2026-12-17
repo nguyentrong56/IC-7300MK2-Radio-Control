@@ -4,7 +4,8 @@
   "type": "module",
   "description": "Web control for HF radios: Next.js + Postgres, Go device manager, C drivers.",
   "scripts": {
-    "check": "node tools/check-contracts.mjs"
+    "check": "node tools/check-contracts.mjs",
+    "check:linux": "docker build -q -f tools/linux/Dockerfile -t radio-control-linux-check . && docker run --rm radio-control-linux-check"
   },
   "devDependencies": {
     "@bufbuild/buf": "^1.47.2",

@@ -26,7 +26,15 @@ docs/                   architecture and decisions
 
 ## Checking the contracts
 
-Needs Node 22+ and a C compiler.
+Linux is the reference platform: everything must pass on Linux. CI runs the checks on Ubuntu 24.04 (`.github/workflows/checks.yml`).
+
+On any machine with Docker, run the checks in the Linux test container (Debian 12, GCC, Node 22):
+
+```bash
+npm run check:linux
+```
+
+To run them directly on your machine (needs Node 22+ and a C compiler):
 
 ```bash
 npm install

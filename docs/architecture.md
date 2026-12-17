@@ -45,6 +45,7 @@ Future, dashed: Agent service ↔ model (Claude by default) → radio tools (MCP
 4. **Built from capabilities.** The UI, validation and (later) AI tool schemas all come from the catalog plus the radio's capabilities.
 5. **Every change has an actor.** `user`, `ai_agent`, `script` or `system`, recorded in the audit log.
 6. **The AI proposes, a human decides.** Transmitting changes from an AI always need a licensed operator's approval. The AI never keys PTT and never gets system actions.
+7. **Linux is the reference platform.** The whole application is built and tested on Linux: Debian 12 in `tools/linux/Dockerfile`, and Ubuntu 24.04 in CI. A change is done only when it passes there, whatever machine it was written on. Code must be portable to Linux: GCC, `.so` drivers loaded with `dlopen`, serial ports such as `/dev/ttyUSB0`, and case-sensitive file names.
 
 ## Risk tiers
 
@@ -66,6 +67,7 @@ Future, dashed: Agent service ↔ model (Claude by default) → radio tools (MCP
 | 5 | Audio (listen/talk in the browser) in a later milestone | decided |
 | 6 | Local accounts now, OIDC later | proposed default |
 | 7 | Emulator A speaks CI-V; emulator B speaks SNMP to prove protocol swap | proposed |
+| 8 | Linux is the reference platform for builds and all tests | decided |
 
 ## Milestones
 
