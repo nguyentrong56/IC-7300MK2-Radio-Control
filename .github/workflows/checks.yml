@@ -6,7 +6,7 @@ on:
 
 jobs:
   linux:
-    name: Contracts on Linux
+    name: Verify on Linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -15,10 +15,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-fund --no-audit
-      - run: npm run check
+      - run: npm run verify
 
   linux-container:
-    name: Contracts in the Linux test container
+    name: Verify in the Linux test container
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

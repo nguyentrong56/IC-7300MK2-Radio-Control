@@ -3,8 +3,17 @@
   "private": true,
   "type": "module",
   "description": "Web control for HF radios: Next.js + Postgres, Go device manager, C drivers.",
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
     "check": "node tools/check-contracts.mjs",
+    "dev": "npm run dev -w @radio-control/web",
+    "build": "npm run build -w @radio-control/web",
+    "test": "npm test -w @radio-control/web",
+    "typecheck": "npm run typecheck -w @radio-control/web",
+    "smoke": "node tools/smoke-web.mjs",
+    "verify": "npm run check && npm run typecheck && npm test && npm run build && npm run smoke",
     "check:linux": "docker build -q -f tools/linux/Dockerfile -t radio-control-linux-check . && docker run --rm radio-control-linux-check"
   },
   "devDependencies": {

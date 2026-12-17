@@ -195,8 +195,10 @@ message GetStateRequest {
 }
 
 message GetStateResponse {
-  // Increases on every change, whatever caused it. Changesets must send the
-  // version they were based on.
+  // Increases on every change to a writable setting, whatever caused it
+  // (client, front panel, rollback, safety kernel). Read-only status
+  // (status.*, radio.powered) and meters do not move it, so they never cause
+  // VERSION_CONFLICT. Changesets must send the version they were based on.
   uint64 version = 1;
   map<string, Value> params = 2;
   map<string, double> meters = 3;
@@ -368,6 +370,9 @@ enum ChangeSource {
   CHANGE_SOURCE_POLL = 3;
   // Restoring previous values after a failed verification.
   CHANGE_SOURCE_ROLLBACK = 4;
+  // The safety kernel acted on its own, for example the TX timeout released
+  // PTT or a power limit was enforced.
+  CHANGE_SOURCE_SAFETY = 5;
 }
 
 message StateChanged {

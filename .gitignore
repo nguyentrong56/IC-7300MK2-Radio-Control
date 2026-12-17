@@ -5,3 +5,9 @@ build/
 *.dylib
 .DS_Store
 .env*
+
+# web app
+apps/web/.next
+apps/web/next-env.d.ts
+apps/web/src/generated
+*.tsbuildinfo

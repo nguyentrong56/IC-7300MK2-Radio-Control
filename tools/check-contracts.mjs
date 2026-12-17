@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import YAML from "yaml";
 import Ajv2020 from "ajv/dist/2020.js";
+import { deriveCapabilities, bandplanRanges } from "../packages/radio-model/derive.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const p = (...parts) => join(root, ...parts);
@@ -89,26 +90,7 @@ ok(`${Object.keys(profileParams).length} params, ${Object.keys(profile.actions).
 console.log(`  ! ${unverified.length} entries still marked verify: true (check against the CI-V Reference Guide)`);
 
 // What the icom-civ driver's describe() will return for this profile.
-const caps = {
-  catalog_version: 1,
-  identity: {
-    vendor: profile.model.vendor, model: profile.model.name,
-    driver_id: profile.driver, driver_version: "0.0.0", profile_id: profile.profile_id,
-  },
-  rx_ranges_hz: profile.capabilities.rx_ranges_hz,
-  tx_ranges_hz: profile.capabilities.tx_ranges_hz,
-  params: Object.fromEntries(Object.entries(profileParams).map(([key, m]) => {
-    const c = params.get(key);
-    const entry = { access: m.write && c.access === "rw" ? "rw" : "ro", ...(profile.capabilities.limits?.[key] ?? {}) };
-    if (c.type === "enum") entry.values = m.codes ? Object.keys(m.codes) : c.values;
-    if (c.min !== undefined && entry.min === undefined) entry.min = c.min;
-    if (c.max !== undefined && entry.max === undefined) entry.max = c.max;
-    return [key, entry];
-  })),
-  meters: Object.keys(profile.meters),
-  actions: Object.keys(profile.actions),
-  memory_channels: profile.capabilities.memory_channels,
-};
+const caps = deriveCapabilities(catalog, profile);
 if (validate("packages/radio-model/schema/capabilities.schema.json", caps, "derived capabilities")) ok("derived capabilities document matches capabilities.schema.json");
 for (const r of caps.tx_ranges_hz) {
   if (r.min_hz >= r.max_hz) fail("ic7300mk2.yaml", `bad TX range ${r.label}`);
@@ -118,10 +100,7 @@ for (const r of caps.tx_ranges_hz) {
 // -------------------------------------------------------------- band plan
 section("Band plan: example-us-extra.yaml");
 const plan = yaml("packages/radio-model/bandplans/example-us-extra.yaml");
-const planRanges = [
-  ...plan.bands.map((b) => ({ ...b })),
-  ...plan.channels.map((c) => ({ label: c.label, min_hz: c.center_hz - c.width_hz / 2, max_hz: c.center_hz + c.width_hz / 2 })),
-];
+const planRanges = bandplanRanges(plan);
 for (const b of planRanges) {
   if (b.min_hz >= b.max_hz) fail("bandplan", `${b.label}: min >= max`);
   if (!caps.tx_ranges_hz.some((r) => b.min_hz >= r.min_hz && b.max_hz <= r.max_hz))

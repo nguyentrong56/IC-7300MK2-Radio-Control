@@ -37,6 +37,20 @@ Future, dashed: Agent service ↔ model (Claude by default) → radio tools (MCP
 
 `npm run check` validates all of these and checks that they agree with each other.
 
+## Milestone 1: UI against a mock device manager
+
+The Next.js app in `apps/web` is the UI and the Control API. The Control API talks to the device manager through one TypeScript interface, `DeviceManager` (`apps/web/src/server/device-manager.ts`), with one method per RPC in `radio.proto`. Milestone 1 implements it with `MockDeviceManager`, an in-memory simulation of the IC-7300MK2 with the same safety kernel the Go service will have. Milestone 3 adds a ConnectRPC client that implements the same interface, and nothing above it changes.
+
+| Piece | Where | Notes |
+|---|---|---|
+| Model | `apps/web/scripts/gen-model.mjs` | Builds `src/generated/model.json` from the contracts (catalog, derived capabilities, band plan, safety limits, policy) before every dev, build, test and typecheck. Shares `packages/radio-model/derive.mjs` with the contract checker. |
+| Mock device manager | `src/server/mock/` | Capabilities, band plan, power limits (including per mode), version check, control lease, rate limit, read-back and rollback, TX timeout, simulated meters, SWR and tuner. |
+| Control API core | `src/server/control-api.ts` | Policy per risk tier, confirmation for transmit changes, one control lease per browser session, presets, audit log, event fan-out. Presets and audit are in memory until Milestone 4. |
+| HTTP and SSE | `src/app/api/` | `POST /api/session`; `GET /api/radios[/:id]`; `POST .../changesets`, `.../actions`, `.../control`; `GET .../events` (SSE); presets CRUD and recall; `POST .../dev/panel` (mock only). |
+| UI | `src/components/` | Controls are drawn from the catalog plus the radio's capabilities. A parameter this radio lacks does not appear; one a future radio adds appears without UI changes. |
+
+Write path in the browser: changes go through a queue that merges rapid receive-side changes (tuning, sliders) into one changeset, shows the new value at once, and sends the version it last saw. A transmit-tier change first comes back as a dry run with `confirmation_required`; the UI shows the diff (inline next to the control, or in a dialog for presets and palette commands) and resends with `confirm: true`. PTT and Tune need a press and hold.
+
 ## Rules
 
 1. **One path.** Every client uses the Control API. Nothing else calls the device manager.
@@ -68,13 +82,15 @@ Future, dashed: Agent service ↔ model (Claude by default) → radio tools (MCP
 | 6 | Local accounts now, OIDC later | proposed default |
 | 7 | Emulator A speaks CI-V; emulator B speaks SNMP to prove protocol swap | proposed |
 | 8 | Linux is the reference platform for builds and all tests | decided |
+| 9 | Only writable settings move the state version; status and meters do not, so they never cause `VERSION_CONFLICT` | decided (M1) |
+| 10 | Safety-kernel actions (TX timeout, lease expiry) are reported with change source `SAFETY` | decided (M1) |
 
 ## Milestones
 
 | # | Milestone | Done when |
 |---|---|---|
 | 0 | Contracts | Reviewed and frozen at v1; `npm run check` passes; profile entries verified against Icom's CI-V Reference Guide |
-| 1 | Clickable UI against an in-memory mock of the device manager | Operators can tune, change mode, use presets; first feedback round |
+| 1 | Clickable UI against an in-memory mock of the device manager | Operators can tune, change mode, use presets; first feedback round (built; feedback pending) |
 | 2 | CI-V emulator with physics and fault injection | Hamlib `rigctl` and our driver both work against it |
 | 3 | icom-civ driver + device manager core (safety kernel, dry-run, verify) | Conformance suite passes on the emulator; UI swaps mock for real with no UI changes |
 | 4 | Platform: auth, roles, Postgres, presets, audit, alarms, history, approvals | Full workflow tested end to end |
