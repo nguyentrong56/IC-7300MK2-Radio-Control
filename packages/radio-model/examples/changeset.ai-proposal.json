@@ -1,0 +1,13 @@
+{
+  "radio_id": "hf-1",
+  "expected_version": 4190,
+  "changes": {
+    "rx.freq_hz": 14074000,
+    "mode": "USB",
+    "mode.data": true,
+    "rx.bandwidth_hz": 3000,
+    "tx.power_w": 40
+  },
+  "reason": "Operator asked to set up for FT8 on 20 m at moderate power. 14.074 MHz USB-D is the standard FT8 dial frequency; 3 kHz passband covers the FT8 sub-band; 40 W keeps the PA cool for long digital transmissions.",
+  "actor": { "type": "ai_agent", "id": "agent_radio_assistant", "on_behalf_of": "user_op1", "run_id": "run_2027_000123" }
+}

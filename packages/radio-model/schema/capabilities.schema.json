@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://radio-control.local/schema/capabilities.schema.json",
+  "title": "Radio capabilities",
+  "description": "Produced by a driver's describe() call. States which catalog keys this radio supports, with exact ranges and enum values. The UI and the policy engine only offer what is listed here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalog_version", "identity", "rx_ranges_hz", "tx_ranges_hz", "params", "meters", "actions"],
+  "properties": {
+    "catalog_version": { "const": 1 },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor", "model", "driver_id", "driver_version", "profile_id"],
+      "properties": {
+        "vendor": { "type": "string" },
+        "model": { "type": "string" },
+        "serial": { "type": "string" },
+        "firmware": { "type": "string" },
+        "driver_id": { "type": "string" },
+        "driver_version": { "type": "string" },
+        "profile_id": { "type": "string" }
+      }
+    },
+    "rx_ranges_hz": { "$ref": "#/$defs/ranges" },
+    "tx_ranges_hz": {
+      "$ref": "#/$defs/ranges",
+      "description": "Where the radio itself can transmit. The band plan for the operator's license narrows this further."
+    },
+    "params": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["access"],
+        "properties": {
+          "access": { "enum": ["ro", "rw"] },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "step": { "type": "number", "exclusiveMinimum": 0 },
+          "values": { "type": "array", "items": { "type": "string" }, "minItems": 1, "uniqueItems": true },
+          "per_mode": {
+            "description": "Range overrides per mode, for example a lower power limit in AM.",
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min": { "type": "number" },
+                "max": { "type": "number" },
+                "step": { "type": "number", "exclusiveMinimum": 0 },
+                "values": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "meters": { "type": "array", "items": { "type": "string", "pattern": "^meter\\.[a-z0-9_]+$" }, "uniqueItems": true },
+    "actions": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "memory_channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "first": { "type": "integer" }, "last": { "type": "integer" } }
+    }
+  },
+  "$defs": {
+    "ranges": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["min_hz", "max_hz"],
+        "properties": {
+          "min_hz": { "type": "integer", "minimum": 0 },
+          "max_hz": { "type": "integer", "minimum": 0 },
+          "label": { "type": "string" }
+        }
+      }
+    }
+  }
+}

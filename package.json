@@ -1,0 +1,14 @@
+{
+  "name": "radio-control",
+  "private": true,
+  "type": "module",
+  "description": "Web control for HF radios: Next.js + Postgres, Go device manager, C drivers.",
+  "scripts": {
+    "check": "node tools/check-contracts.mjs"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "^1.47.2",
+    "ajv": "^8.17.1",
+    "yaml": "^2.6.1"
+  }
+}

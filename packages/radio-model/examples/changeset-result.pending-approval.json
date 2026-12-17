@@ -1,0 +1,13 @@
+{
+  "changeset_id": "cs_01J8ZK",
+  "status": "pending_approval",
+  "required_approval": true,
+  "diff": [
+    { "key": "rx.freq_hz", "before": 7185000, "after": 14074000, "risk": "rx" },
+    { "key": "mode", "before": "LSB", "after": "USB", "risk": "rx" },
+    { "key": "mode.data", "before": false, "after": true, "risk": "rx" },
+    { "key": "rx.bandwidth_hz", "before": 2400, "after": 3000, "risk": "rx" },
+    { "key": "tx.power_w", "before": 50, "after": 40, "risk": "tx" }
+  ],
+  "violations": []
+}

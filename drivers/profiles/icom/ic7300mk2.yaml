@@ -1,0 +1,148 @@
+# Driver profile: Icom IC-7300MK2 for the icom-civ driver. Draft for v1.
+#
+# Maps catalog keys to CI-V commands. A CI-V frame is:
+#   FE FE <radio addr> <controller addr> <cmd> [<sub>] [<data>...] FD
+# The radio answers FB (OK) or FA (NG) to writes.
+#
+# VERIFY BEFORE FREEZING: the command codes, value codes and meter
+# calibration points below come from the original IC-7300 CI-V command set,
+# which the MK2 keeps as far as we know. Every entry marked `verify: true`
+# must be checked against Icom's "CI-V Reference Guide, HF/50 MHz
+# Transceiver, 7300MK2" (download it from Icom's support site) and on the
+# real radio. The conformance suite will test each entry against the
+# emulator and the radio.
+#
+# Other Icom CI-V radios (IC-705, IC-7610, IC-9700, ...) should need only a
+# new profile like this one.
+
+profile_id: icom-ic7300mk2
+driver: icom-civ
+catalog_version: 1
+verified_against_reference_guide: false
+
+model:
+  vendor: Icom
+  name: IC-7300MK2
+
+civ:
+  default_address: 0xB6        # original IC-7300 uses 0x94
+  controller_address: 0xE0
+  baud: 115200                 # USB-C virtual COM port
+  transceive: true             # radio sends unsolicited frequency/mode changes
+  echo_back: false             # USB does not echo our own frames
+  reply_timeout_ms: 200
+  identify: { cmd: "19 00" }   # read transceiver ID; expect default_address
+
+# Encodings used below (implemented once in the icom-civ driver):
+#   freq_bcd5      5-byte BCD frequency, least significant byte first
+#   level_0_255    4-digit BCD 0000-0255, scaled linearly by `scale`
+#   onoff          00 = off, 01 = on
+#   code           1-byte value from a `codes` table
+#   rit_offset     sign byte + 2-byte BCD Hz
+#   mode_filter    mode code + filter code (FIL1..3 = 01..03)
+
+params:
+  rx.freq_hz:       { read: "03", write: "05", encode: freq_bcd5 }
+  tx.freq_hz:       { read: "25 01", write: "25 01", encode: freq_bcd5, verify: true }   # unselected VFO
+  vfo.active:       { write: "07", encode: code, codes: { A: 0x00, B: 0x01 }, readback: track }
+  split.enabled:    { read: "0F", write: "0F", encode: onoff }
+  rit.offset_hz:    { read: "21 00", write: "21 00", encode: rit_offset }
+  rit.enabled:      { read: "21 01", write: "21 01", encode: onoff }
+  xit.enabled:      { read: "21 02", write: "21 02", encode: onoff }    # Icom calls this ⊿TX
+  memory.channel:   { write: "08", encode: bcd2, readback: track }
+  mode:
+    read: "04"
+    write: "06"
+    encode: mode_filter
+    codes: { LSB: 0x00, USB: 0x01, AM: 0x02, CW: 0x03, RTTY: 0x04, FM: 0x05, CW_R: 0x07, RTTY_R: 0x08 }
+  rx.filter:        { read: "04", write: "06", encode: mode_filter, part: filter, codes: { FIL1: 0x01, FIL2: 0x02, FIL3: 0x03 } }
+  mode.data:        { read: "1A 06", write: "1A 06", encode: onoff, verify: true }
+  rx.bandwidth_hz:  { read: "1A 03", write: "1A 03", encode: filter_width_index, verify: true }
+  rx.af_gain_pct:   { read: "14 01", write: "14 01", encode: level_0_255, scale: [0, 100] }
+  rx.rf_gain_pct:   { read: "14 02", write: "14 02", encode: level_0_255, scale: [0, 100] }
+  rx.squelch_pct:   { read: "14 03", write: "14 03", encode: level_0_255, scale: [0, 100] }
+  rx.nr.level_pct:  { read: "14 06", write: "14 06", encode: level_0_255, scale: [0, 100] }
+  rx.nb.level_pct:  { read: "14 12", write: "14 12", encode: level_0_255, scale: [0, 100] }
+  rx.agc:           { read: "16 12", write: "16 12", encode: code, codes: { FAST: 0x01, MID: 0x02, SLOW: 0x03 } }
+  rx.preamp:        { read: "16 02", write: "16 02", encode: code, codes: { OFF: 0x00, AMP1: 0x01, AMP2: 0x02 } }
+  rx.atten_db:      { read: "11", write: "11", encode: code, codes: { "0": 0x00, "20": 0x20 } }
+  rx.nb.enabled:    { read: "16 22", write: "16 22", encode: onoff }
+  rx.nr.enabled:    { read: "16 40", write: "16 40", encode: onoff }
+  rx.notch.auto:    { read: "16 41", write: "16 41", encode: onoff }
+  rx.notch.manual:  { read: "16 48", write: "16 48", encode: onoff }
+  tx.power_w:       { read: "14 0A", write: "14 0A", encode: level_0_255, scale: [0, 100], verify: true }   # % of rated 100 W
+  tx.mic_gain_pct:  { read: "14 0B", write: "14 0B", encode: level_0_255, scale: [0, 100] }
+  tx.comp.level_pct: { read: "14 0E", write: "14 0E", encode: level_0_255, scale: [0, 100] }
+  tx.comp.enabled:  { read: "16 44", write: "16 44", encode: onoff }
+  tx.vox.enabled:   { read: "16 46", write: "16 46", encode: onoff }
+  atu.enabled:      { read: "1C 01", write: "1C 01", encode: onoff }
+  ptt:              { read: "1C 00", write: "1C 00", encode: onoff }
+  status.transmitting: { read: "1C 00", encode: onoff }
+  status.squelch_open: { read: "15 01", encode: onoff }
+
+actions:
+  atu.tune:       { cmd: "1C 01", data: "02", busy_until: { read: "1C 01", not: "02" }, timeout_ms: 8000 }
+  vfo.equalize:   { cmd: "07", data: "A0" }
+  vfo.swap:       { cmd: "07", data: "B0" }
+  memory.write:   { sequence: [{ cmd: "08", arg: channel, encode: bcd2 }, { cmd: "09" }], verify: true }
+  radio.power_on: { cmd: "18", data: "01", preamble_fe_count: 150, verify: true }
+  radio.power_off: { cmd: "18", data: "00" }
+
+# Meters: "15 xx" returns 0000-0255. Values between calibration points are
+# interpolated linearly. Points: [raw, value].
+meters:
+  meter.signal_dbm:
+    cmd: "15 02"
+    calibration: [[0, -127], [120, -73], [241, -13]]   # S0, S9, S9+60 dB
+    verify: true
+  meter.po_w:
+    cmd: "15 11"
+    calibration: [[0, 0], [143, 50], [213, 100]]       # 0 %, 50 %, 100 % of 100 W
+    verify: true
+  meter.swr:
+    cmd: "15 12"
+    calibration: [[0, 1.0], [48, 1.5], [80, 2.0], [120, 3.0], [255, 9.9]]
+    verify: true
+  meter.alc_pct:
+    cmd: "15 13"
+    calibration: [[0, 0], [120, 100]]
+    verify: true
+  meter.comp_db:
+    cmd: "15 14"
+    calibration: [[0, 0], [130, 15], [241, 30]]
+    verify: true
+  meter.vd_v:
+    cmd: "15 15"
+    calibration: [[0, 0], [13, 10], [241, 16]]
+    verify: true
+  meter.id_a:
+    cmd: "15 16"
+    calibration: [[0, 0], [97, 10], [146, 15], [241, 25]]
+    verify: true
+
+# Static capabilities that the driver reports from describe(). Ranges for the
+# USA version of the radio; other regional versions differ.
+capabilities:
+  rx_ranges_hz:
+    - { min_hz: 30000, max_hz: 74800000 }
+  tx_ranges_hz:
+    - { min_hz: 1800000, max_hz: 2000000, label: "160 m" }
+    - { min_hz: 3500000, max_hz: 4000000, label: "80 m" }
+    - { min_hz: 5330500, max_hz: 5406500, label: "60 m" }
+    - { min_hz: 7000000, max_hz: 7300000, label: "40 m" }
+    - { min_hz: 10100000, max_hz: 10150000, label: "30 m" }
+    - { min_hz: 14000000, max_hz: 14350000, label: "20 m" }
+    - { min_hz: 18068000, max_hz: 18168000, label: "17 m" }
+    - { min_hz: 21000000, max_hz: 21450000, label: "15 m" }
+    - { min_hz: 24890000, max_hz: 24990000, label: "12 m" }
+    - { min_hz: 28000000, max_hz: 29700000, label: "10 m" }
+    - { min_hz: 50000000, max_hz: 54000000, label: "6 m" }
+  memory_channels: { first: 1, last: 99 }
+  limits:
+    rx.freq_hz: { min: 30000, max: 74800000, step: 1 }
+    tx.freq_hz: { min: 30000, max: 74800000, step: 1 }
+    rit.offset_hz: { min: -9999, max: 9999, step: 1 }
+    rx.bandwidth_hz: { min: 50, max: 3600, step: 50 }
+    tx.power_w: { min: 2, max: 100, step: 1, per_mode: { AM: { min: 1, max: 25 } } }
+    rx.atten_db: { min: 0, max: 20, step: 20 }
+    memory.channel: { min: 1, max: 99, step: 1 }

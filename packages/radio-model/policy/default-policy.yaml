@@ -1,0 +1,59 @@
+# Default access policy: contract v1.
+#
+# Applied by the Control API to every client: the web UI, scripts and the
+# future AI agent all go through the same rules. Hard limits (band plan,
+# maximum power, rate limits) are enforced again by the device manager.
+#
+# Tiers come from `risk` in packages/radio-model/catalog.yaml.
+
+policy_version: 1
+
+roles:
+  viewer: Sees everything, changes nothing.
+  operator: Operates the radio. Must be a licensed amateur to transmit.
+  admin: Everything an operator can do, plus users, radios and system actions.
+
+tiers:
+  read:
+    user_roles: [viewer, operator, admin]
+    ai_agent: allow
+
+  rx:
+    user_roles: [operator, admin]
+    requires_control_lease: true
+    ai_agent: allow_if_enabled      # see ai.auto_apply_rx
+
+  tx:
+    user_roles: [operator, admin]
+    requires_control_lease: true
+    requires_licensed_operator: true
+    # Operators confirm transmitting changes in the UI. Typed changes such as
+    # power get an inline confirm; actions that transmit (atu.tune, ptt) need
+    # a press-and-hold or a second click.
+    user_confirmation: true
+    ai_agent: require_human_approval
+    approver_roles: [operator, admin]
+
+  system:
+    user_roles: [admin]
+    requires_control_lease: true
+    user_confirmation: true
+    ai_agent: deny
+
+# Off until the AI milestone. When it is turned on, nothing above changes.
+ai:
+  enabled: false
+  # Let the agent apply rx-tier changes without asking. Off by default.
+  auto_apply_rx: false
+  # Keys the agent may never change, even with approval.
+  never: [ptt, tx.vox.enabled]
+  max_changesets_per_run: 10
+
+control_lease:
+  default_ttl_seconds: 300
+  max_ttl_seconds: 3600
+  idle_release_seconds: 900
+
+rate_limits:
+  changesets_per_minute_per_user: 120
+  actions_per_minute_per_user: 20

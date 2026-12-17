@@ -1,0 +1,14 @@
+{
+  "radio_id": "hf-1",
+  "expected_version": 4182,
+  "changes": {
+    "rx.freq_hz": 7185000,
+    "mode": "LSB",
+    "rx.filter": "FIL2",
+    "tx.power_w": 50,
+    "rx.agc": "MID"
+  },
+  "reason": "Recall preset: Evening net 40 m",
+  "preset_id": "preset_evening_net_40m",
+  "actor": { "type": "user", "id": "user_op1" }
+}

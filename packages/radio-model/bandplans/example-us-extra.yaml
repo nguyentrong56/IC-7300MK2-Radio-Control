@@ -1,0 +1,35 @@
+# Band plan: EXAMPLE ONLY, contract v1 format.
+#
+# The Control API turns the active band plan into SafetyLimits.tx_allowed for
+# the device manager, which then refuses to transmit outside these ranges.
+#
+# These are the band edges for a US Amateur Extra license as commonly
+# published. They are an example of the format, not legal advice. Replace
+# this file with the plan for your own country and license class, and check
+# it against your regulator's current rules before relying on it. Mode
+# sub-bands and power rules vary by country and change over time.
+
+bandplan_id: example-us-extra
+region: US
+license_class: Extra
+verified: false
+
+bands:
+  - { label: "160 m", min_hz: 1800000,  max_hz: 2000000,  max_power_w: 1500 }
+  - { label: "80 m",  min_hz: 3500000,  max_hz: 4000000,  max_power_w: 1500 }
+  - { label: "40 m",  min_hz: 7000000,  max_hz: 7300000,  max_power_w: 1500 }
+  - { label: "30 m",  min_hz: 10100000, max_hz: 10150000, max_power_w: 200 }
+  - { label: "20 m",  min_hz: 14000000, max_hz: 14350000, max_power_w: 1500 }
+  - { label: "17 m",  min_hz: 18068000, max_hz: 18168000, max_power_w: 1500 }
+  - { label: "15 m",  min_hz: 21000000, max_hz: 21450000, max_power_w: 1500 }
+  - { label: "12 m",  min_hz: 24890000, max_hz: 24990000, max_power_w: 1500 }
+  - { label: "10 m",  min_hz: 28000000, max_hz: 29700000, max_power_w: 1500 }
+  - { label: "6 m",   min_hz: 50000000, max_hz: 54000000, max_power_w: 1500 }
+
+# 60 m in the US is channelized; each entry is a 2.8 kHz channel.
+channels:
+  - { label: "60 m ch 1", center_hz: 5332000, width_hz: 2800, max_power_w: 100 }
+  - { label: "60 m ch 2", center_hz: 5348000, width_hz: 2800, max_power_w: 100 }
+  - { label: "60 m ch 3", center_hz: 5358500, width_hz: 2800, max_power_w: 100 }
+  - { label: "60 m ch 4", center_hz: 5373000, width_hz: 2800, max_power_w: 100 }
+  - { label: "60 m ch 5", center_hz: 5405000, width_hz: 2800, max_power_w: 100 }

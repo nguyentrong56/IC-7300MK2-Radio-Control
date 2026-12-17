@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://radio-control.local/schema/catalog.schema.json",
+  "title": "Radio parameter catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalog_version", "params", "meters", "actions", "alarms"],
+  "properties": {
+    "catalog_version": { "const": 1 },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label", "description", "group", "type", "access", "risk", "poll"],
+        "properties": {
+          "key": { "$ref": "#/$defs/key" },
+          "label": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 10 },
+          "group": { "enum": ["tuning", "mode", "receive", "transmit", "status", "system"] },
+          "type": { "enum": ["int", "real", "bool", "enum", "string"] },
+          "unit": { "type": "string" },
+          "values": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z0-9_]+$" }, "minItems": 1, "uniqueItems": true },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "access": { "enum": ["ro", "rw"] },
+          "risk": { "$ref": "#/$defs/risk" },
+          "poll": { "$ref": "#/$defs/poll" }
+        },
+        "if": { "properties": { "type": { "const": "enum" } } },
+        "then": { "required": ["values"] },
+        "else": { "not": { "required": ["values"] } }
+      }
+    },
+    "meters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label", "description", "unit", "risk", "poll"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^meter\\.[a-z0-9_]+$" },
+          "label": { "type": "string" },
+          "description": { "type": "string", "minLength": 10 },
+          "unit": { "type": "string" },
+          "risk": { "const": "read" },
+          "poll": { "$ref": "#/$defs/poll" }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "label", "description", "risk", "transmits"],
+        "properties": {
+          "name": { "$ref": "#/$defs/key" },
+          "label": { "type": "string" },
+          "description": { "type": "string", "minLength": 10 },
+          "risk": { "$ref": "#/$defs/risk" },
+          "transmits": { "type": "boolean" }
+        }
+      }
+    },
+    "alarms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "description", "severity"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" },
+          "description": { "type": "string" },
+          "severity": { "enum": ["minor", "major", "critical"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
+    "risk": { "enum": ["read", "rx", "tx", "system"] },
+    "poll": { "enum": ["fast", "settings", "slow", "identity"] }
+  }
+}

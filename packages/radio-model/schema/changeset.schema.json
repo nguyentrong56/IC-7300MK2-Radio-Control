@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://radio-control.local/schema/changeset.schema.json",
+  "title": "Radio changeset and its result",
+  "description": "The only way any client (UI, script, future AI) changes a radio. A changeset is a declarative diff of desired values, applied as one batch. A preset is a saved RadioConfig. The same shape is used by the Control API (JSON) and the device manager API (protobuf).",
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
+    "value": { "type": ["integer", "number", "boolean", "string"] },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "enum": ["user", "ai_agent", "script", "system"] },
+        "id": { "type": "string", "minLength": 1 },
+        "on_behalf_of": { "type": "string", "description": "For ai_agent and script actors: the user the actor works for." },
+        "run_id": { "type": "string", "description": "For ai_agent actors: the agent run that produced this changeset." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "ai_agent" } } },
+          "then": { "required": ["on_behalf_of", "run_id"] }
+        }
+      ]
+    },
+    "radio_config": {
+      "title": "RadioConfig",
+      "description": "A set of desired parameter values. Keys must be catalog keys that the radio's capabilities mark rw.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/value" },
+      "minProperties": 1
+    },
+    "changeset": {
+      "title": "Changeset",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radio_id", "expected_version", "changes", "actor"],
+      "properties": {
+        "radio_id": { "type": "string" },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "State version the client last saw. Rejected with VERSION_CONFLICT if the radio has changed since."
+        },
+        "changes": { "$ref": "#/$defs/radio_config" },
+        "reason": { "type": "string", "maxLength": 500, "description": "Why. Optional for people; the future AI always fills it." },
+        "actor": { "$ref": "#/$defs/actor" },
+        "preset_id": { "type": "string", "description": "Set when the changeset recalls a preset." }
+      }
+    },
+    "violation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "code": {
+          "enum": [
+            "UNKNOWN_KEY", "UNSUPPORTED", "READ_ONLY", "WRONG_TYPE", "OUT_OF_RANGE", "INVALID_VALUE",
+            "BAND_PLAN", "POWER_LIMIT", "VERSION_CONFLICT", "NO_CONTROL", "FORBIDDEN",
+            "RATE_LIMITED", "NOT_CONNECTED"
+          ]
+        },
+        "message": { "type": "string" }
+      }
+    },
+    "changeset_result": {
+      "title": "ChangesetResult",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "diff", "violations"],
+      "properties": {
+        "changeset_id": { "type": "string" },
+        "status": {
+          "enum": ["validated", "rejected", "pending_approval", "applied", "failed", "rolled_back"],
+          "description": "validated = dry run passed; pending_approval = waiting for a human; applied = written and verified by read-back."
+        },
+        "diff": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "after", "risk"],
+            "properties": {
+              "key": { "$ref": "#/$defs/key" },
+              "before": { "$ref": "#/$defs/value" },
+              "after": { "$ref": "#/$defs/value" },
+              "risk": { "enum": ["read", "rx", "tx", "system"] }
+            }
+          }
+        },
+        "violations": { "type": "array", "items": { "$ref": "#/$defs/violation" } },
+        "required_approval": { "type": "boolean" },
+        "new_version": { "type": "integer", "minimum": 0 },
+        "verification": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["check", "passed"],
+            "properties": {
+              "check": { "type": "string" },
+              "passed": { "type": "boolean" },
+              "detail": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/changeset" },
+    { "$ref": "#/$defs/changeset_result" }
+  ]
+}

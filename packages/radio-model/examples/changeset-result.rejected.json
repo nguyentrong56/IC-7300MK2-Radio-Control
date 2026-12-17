@@ -1,0 +1,15 @@
+{
+  "changeset_id": "cs_01J8ZM",
+  "status": "rejected",
+  "diff": [
+    { "key": "split.enabled", "before": false, "after": true, "risk": "tx" },
+    { "key": "tx.freq_hz", "before": 7185000, "after": 7350000, "risk": "tx" }
+  ],
+  "violations": [
+    {
+      "key": "tx.freq_hz",
+      "code": "BAND_PLAN",
+      "message": "7.350 MHz is outside the 40 m band in the active band plan (7.000–7.300 MHz)."
+    }
+  ]
+}

@@ -1,0 +1,421 @@
+// Device manager API: contract v1.
+//
+// Served by the device manager (Go, ConnectRPC: gRPC-compatible, and also
+// plain HTTP/JSON for debugging). Its only client is the Control API in
+// Next.js and the recorder. Browsers, scripts and the future AI never call it
+// directly: they go through the Control API, which owns users, policy,
+// approvals and the audit log.
+//
+// The device manager is the safety kernel. It enforces hard limits that no
+// client can bypass: capabilities, the band plan for transmitting, the
+// maximum power, rate limits and the control lease.
+//
+// Parameter keys, meters, actions and alarm codes come from
+// packages/radio-model/catalog.yaml.
+
+syntax = "proto3";
+
+package radio.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/radio-control/device-manager/gen/radio/v1;radiov1";
+
+// ------------------------------------------------------------------ service
+
+service RadioService {
+  // Devices
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  rpc GetDevice(GetDeviceRequest) returns (GetDeviceResponse);
+  // Adds or replaces a device: driver, profile, connection and safety limits.
+  rpc ConfigureDevice(ConfigureDeviceRequest) returns (ConfigureDeviceResponse);
+  rpc RemoveDevice(RemoveDeviceRequest) returns (RemoveDeviceResponse);
+
+  // What the radio supports, as reported by its driver (capabilities JSON).
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+
+  // Current settings and meters, with the state version.
+  rpc GetState(GetStateRequest) returns (GetStateResponse);
+
+  // Dry run: checks a changeset against capabilities and safety limits.
+  // Touches nothing.
+  rpc ValidateChangeset(ValidateChangesetRequest) returns (ValidateChangesetResponse);
+
+  // Validates, writes all changes as one batch, reads them back and checks
+  // the verification rules. Rolls back if verification fails.
+  rpc ApplyChangeset(ApplyChangesetRequest) returns (ApplyChangesetResponse);
+
+  // Runs a catalog action, such as atu.tune.
+  rpc ExecuteAction(ExecuteActionRequest) returns (ExecuteActionResponse);
+
+  // Control lease: only the holder can change the radio.
+  rpc AcquireControl(AcquireControlRequest) returns (AcquireControlResponse);
+  rpc ReleaseControl(ReleaseControlRequest) returns (ReleaseControlResponse);
+
+  // Stream of state, telemetry, alarm, connection and control events.
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+}
+
+// ------------------------------------------------------------------ common
+
+// A typed parameter value. Which field is set follows the catalog type.
+message Value {
+  oneof kind {
+    int64 int_value = 1;
+    double real_value = 2;
+    bool bool_value = 3;
+    string enum_value = 4;
+    string string_value = 5;
+  }
+}
+
+enum ActorType {
+  ACTOR_TYPE_UNSPECIFIED = 0;
+  ACTOR_TYPE_USER = 1;
+  ACTOR_TYPE_AI_AGENT = 2;
+  ACTOR_TYPE_SCRIPT = 3;
+  ACTOR_TYPE_SYSTEM = 4;
+}
+
+// Who asked for a change. Recorded in events and the audit log.
+message Actor {
+  ActorType type = 1;
+  string id = 2;
+  // For AI agents and scripts: the user they act for.
+  string on_behalf_of = 3;
+  // For AI agents: the agent run that produced the request.
+  string run_id = 4;
+}
+
+enum RiskTier {
+  RISK_TIER_UNSPECIFIED = 0;
+  RISK_TIER_READ = 1;
+  RISK_TIER_RX = 2;
+  RISK_TIER_TX = 3;
+  RISK_TIER_SYSTEM = 4;
+}
+
+// ------------------------------------------------------------------ devices
+
+enum ConnectionState {
+  CONNECTION_STATE_UNSPECIFIED = 0;
+  CONNECTION_STATE_CONNECTING = 1;
+  CONNECTION_STATE_ONLINE = 2;
+  // Reachable but timing out or returning errors.
+  CONNECTION_STATE_DEGRADED = 3;
+  CONNECTION_STATE_OFFLINE = 4;
+  CONNECTION_STATE_DISABLED = 5;
+}
+
+message FrequencyRange {
+  int64 min_hz = 1;
+  int64 max_hz = 2;
+  // Optional power cap for this range, for example a lower limit on 30 m.
+  double max_power_w = 3;
+  string label = 4;
+}
+
+// Hard limits enforced by the device manager for every client.
+message SafetyLimits {
+  // Where transmitting is allowed (the band plan for the operator's license).
+  // Empty means the station may not transmit at all.
+  repeated FrequencyRange tx_allowed = 1;
+  // Upper bound on tx.power_w, below the radio's own maximum if needed.
+  double max_tx_power_w = 2;
+  // Changesets plus actions per second, per device.
+  double max_commands_per_second = 3;
+  // SWR above this while transmitting raises HIGH_SWR and fails verification.
+  double swr_alarm = 4;
+}
+
+message Device {
+  string id = 1;
+  string name = 2;
+  // Driver plugin, for example "icom-civ" or "snmp-generic".
+  string driver_id = 3;
+  // Driver profile, for example "icom-ic7300mk2".
+  string profile_id = 4;
+  // Driver-specific connection settings as JSON, for example
+  // {"transport":"serial","port":"/dev/ttyUSB0","baud":115200,"civ_address":"0xB6"}.
+  // Secrets are never returned by the API.
+  string connection_json = 5;
+  SafetyLimits safety_limits = 6;
+  bool enabled = 7;
+  ConnectionState connection_state = 8;
+  google.protobuf.Timestamp last_seen = 9;
+  string vendor = 10;
+  string model = 11;
+  string serial = 12;
+  string firmware = 13;
+}
+
+message ListDevicesRequest {}
+
+message ListDevicesResponse {
+  repeated Device devices = 1;
+}
+
+message GetDeviceRequest {
+  string device_id = 1;
+}
+
+message GetDeviceResponse {
+  Device device = 1;
+}
+
+message ConfigureDeviceRequest {
+  Device device = 1;
+}
+
+message ConfigureDeviceResponse {
+  Device device = 1;
+}
+
+message RemoveDeviceRequest {
+  string device_id = 1;
+}
+
+message RemoveDeviceResponse {}
+
+// ------------------------------------------------------------- capabilities
+
+message GetCapabilitiesRequest {
+  string device_id = 1;
+}
+
+message GetCapabilitiesResponse {
+  // JSON document that follows packages/radio-model/schema/capabilities.schema.json.
+  string capabilities_json = 1;
+}
+
+// -------------------------------------------------------------------- state
+
+message GetStateRequest {
+  string device_id = 1;
+}
+
+message GetStateResponse {
+  // Increases on every change, whatever caused it. Changesets must send the
+  // version they were based on.
+  uint64 version = 1;
+  map<string, Value> params = 2;
+  map<string, double> meters = 3;
+  ConnectionState connection_state = 4;
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+// --------------------------------------------------------------- changesets
+
+message Changeset {
+  string device_id = 1;
+  // State version the client last saw. VERSION_CONFLICT if it has moved on.
+  uint64 expected_version = 2;
+  map<string, Value> changes = 3;
+  string reason = 4;
+  Actor actor = 5;
+  // Token from AcquireControl.
+  string control_token = 6;
+}
+
+enum ViolationCode {
+  VIOLATION_CODE_UNSPECIFIED = 0;
+  VIOLATION_CODE_UNKNOWN_KEY = 1;
+  VIOLATION_CODE_UNSUPPORTED = 2;
+  VIOLATION_CODE_READ_ONLY = 3;
+  VIOLATION_CODE_WRONG_TYPE = 4;
+  VIOLATION_CODE_OUT_OF_RANGE = 5;
+  VIOLATION_CODE_INVALID_VALUE = 6;
+  VIOLATION_CODE_BAND_PLAN = 7;
+  VIOLATION_CODE_POWER_LIMIT = 8;
+  VIOLATION_CODE_VERSION_CONFLICT = 9;
+  VIOLATION_CODE_NO_CONTROL = 10;
+  VIOLATION_CODE_FORBIDDEN = 11;
+  VIOLATION_CODE_RATE_LIMITED = 12;
+  VIOLATION_CODE_NOT_CONNECTED = 13;
+}
+
+message Violation {
+  string key = 1;
+  ViolationCode code = 2;
+  string message = 3;
+}
+
+message DiffEntry {
+  string key = 1;
+  Value before = 2;
+  Value after = 3;
+  RiskTier risk = 4;
+}
+
+enum ChangesetStatus {
+  CHANGESET_STATUS_UNSPECIFIED = 0;
+  // Dry run passed.
+  CHANGESET_STATUS_VALIDATED = 1;
+  CHANGESET_STATUS_REJECTED = 2;
+  // Written and confirmed by read-back.
+  CHANGESET_STATUS_APPLIED = 3;
+  // The radio reported an error part way; the device manager tried to restore
+  // the previous values (see verification).
+  CHANGESET_STATUS_FAILED = 4;
+  // Written, but verification failed, so the previous values were restored.
+  CHANGESET_STATUS_ROLLED_BACK = 5;
+}
+
+message VerificationCheck {
+  string check = 1;
+  bool passed = 2;
+  string detail = 3;
+}
+
+message ChangesetResult {
+  string changeset_id = 1;
+  ChangesetStatus status = 2;
+  repeated DiffEntry diff = 3;
+  repeated Violation violations = 4;
+  uint64 new_version = 5;
+  repeated VerificationCheck verification = 6;
+  // Time from receiving the request to verified read-back.
+  uint32 latency_ms = 7;
+}
+
+message ValidateChangesetRequest {
+  Changeset changeset = 1;
+}
+
+message ValidateChangesetResponse {
+  ChangesetResult result = 1;
+}
+
+message ApplyChangesetRequest {
+  Changeset changeset = 1;
+}
+
+message ApplyChangesetResponse {
+  ChangesetResult result = 1;
+}
+
+// ------------------------------------------------------------------ actions
+
+message ExecuteActionRequest {
+  string device_id = 1;
+  // Catalog action name, for example "atu.tune".
+  string action = 2;
+  // Action arguments as JSON, for example {"channel": 12}.
+  string args_json = 3;
+  Actor actor = 4;
+  string control_token = 5;
+  string reason = 6;
+}
+
+message ExecuteActionResponse {
+  bool ok = 1;
+  repeated Violation violations = 2;
+  string result_json = 3;
+  repeated VerificationCheck verification = 4;
+}
+
+// ------------------------------------------------------------- control lease
+
+message ControlLease {
+  string device_id = 1;
+  // Opaque id of the session holding control (a user session or agent run).
+  string holder_id = 2;
+  Actor holder = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message AcquireControlRequest {
+  string device_id = 1;
+  Actor actor = 2;
+  string holder_id = 3;
+  // Lease length; renew before it ends. The server caps it.
+  uint32 ttl_seconds = 4;
+  // Take control from the current holder (admins only, enforced by the
+  // Control API). The previous holder gets a ControlChanged event.
+  bool force = 5;
+}
+
+message AcquireControlResponse {
+  bool granted = 1;
+  string control_token = 2;
+  ControlLease lease = 3;
+}
+
+message ReleaseControlRequest {
+  string device_id = 1;
+  string control_token = 2;
+}
+
+message ReleaseControlResponse {}
+
+// ------------------------------------------------------------------- events
+
+message SubscribeRequest {
+  // Empty means all devices.
+  repeated string device_ids = 1;
+  // Ask for fast meter polling while subscribed. The device manager polls
+  // meters quickly only while at least one subscriber asks for them.
+  bool want_meters = 2;
+}
+
+enum ChangeSource {
+  CHANGE_SOURCE_UNSPECIFIED = 0;
+  // A changeset or action from a client.
+  CHANGE_SOURCE_CLIENT = 1;
+  // Someone used the radio's own front panel.
+  CHANGE_SOURCE_RADIO_PANEL = 2;
+  // Found by polling; cause unknown.
+  CHANGE_SOURCE_POLL = 3;
+  // Restoring previous values after a failed verification.
+  CHANGE_SOURCE_ROLLBACK = 4;
+}
+
+message StateChanged {
+  uint64 version = 1;
+  map<string, Value> changes = 2;
+  ChangeSource source = 3;
+  // Set when source is CLIENT or ROLLBACK.
+  Actor actor = 4;
+  string changeset_id = 5;
+}
+
+message Telemetry {
+  map<string, double> meters = 1;
+}
+
+enum AlarmSeverity {
+  ALARM_SEVERITY_UNSPECIFIED = 0;
+  ALARM_SEVERITY_MINOR = 1;
+  ALARM_SEVERITY_MAJOR = 2;
+  ALARM_SEVERITY_CRITICAL = 3;
+}
+
+message Alarm {
+  // Catalog alarm code, for example "HIGH_SWR".
+  string code = 1;
+  AlarmSeverity severity = 2;
+  bool active = 3;
+  string message = 4;
+}
+
+message ConnectionChanged {
+  ConnectionState state = 1;
+  string detail = 2;
+}
+
+message ControlChanged {
+  // Empty when nobody holds control.
+  ControlLease lease = 1;
+}
+
+message SubscribeResponse {
+  string device_id = 1;
+  google.protobuf.Timestamp time = 2;
+  oneof event {
+    StateChanged state_changed = 3;
+    Telemetry telemetry = 4;
+    Alarm alarm = 5;
+    ConnectionChanged connection_changed = 6;
+    ControlChanged control_changed = 7;
+  }
+}

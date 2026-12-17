@@ -1,0 +1,472 @@
+# Canonical radio parameter catalog: contract v1.
+#
+# This file is the single source of truth for every parameter, meter and
+# action that the system knows about, whatever the radio. Each layer reads it:
+#   - the UI builds its controls, tooltips and validation from it
+#   - the Control API and its policy engine use `risk` to decide who may change what
+#   - drivers map these keys to their own protocol (CI-V, SNMP, ...)
+#   - the future AI layer gets its tool schemas and descriptions from it
+#
+# A radio never supports everything listed here. The radio's capabilities
+# document says which keys it supports, with the exact ranges and enum values.
+#
+# Risk tiers (see packages/radio-model/policy/default-policy.yaml):
+#   read   - observing only
+#   rx     - changes receive behaviour; cannot cause a transmission
+#   tx     - affects what or where the station transmits, or transmits itself
+#   system - radio housekeeping (power, stored memory); admin only
+#
+# Rules for changing this file once v1 is frozen:
+#   - adding keys, enum values or actions is backward compatible (minor change)
+#   - renaming or removing anything, or changing a type, needs catalog_version 2
+
+catalog_version: 1
+
+params:
+  # ---------------------------------------------------------------- tuning
+  - key: rx.freq_hz
+    label: Frequency
+    description: Receive frequency of the active VFO, in hertz. Also the transmit frequency unless split is on.
+    group: tuning
+    type: int
+    unit: Hz
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: tx.freq_hz
+    label: TX frequency (split)
+    description: Transmit frequency used when split is on (the other VFO), in hertz.
+    group: tuning
+    type: int
+    unit: Hz
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: vfo.active
+    label: Active VFO
+    description: Which VFO is in use for receive.
+    group: tuning
+    type: enum
+    values: [A, B]
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: split.enabled
+    label: Split
+    description: Transmit on the other VFO's frequency (tx.freq_hz) while receiving on rx.freq_hz.
+    group: tuning
+    type: bool
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: rit.enabled
+    label: RIT
+    description: Receive incremental tuning. Shifts the receive frequency by rit.offset_hz without moving the transmit frequency.
+    group: tuning
+    type: bool
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rit.offset_hz
+    label: RIT/XIT offset
+    description: Offset applied by RIT and XIT, in hertz.
+    group: tuning
+    type: int
+    unit: Hz
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: xit.enabled
+    label: XIT
+    description: Transmit incremental tuning. Shifts the transmit frequency by rit.offset_hz without moving the receive frequency.
+    group: tuning
+    type: bool
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: memory.channel
+    label: Memory channel
+    description: Selected memory channel stored in the radio. Selecting one loads its stored frequency and mode.
+    group: tuning
+    type: int
+    access: rw
+    risk: rx
+    poll: settings
+
+  # ------------------------------------------------------------ mode/filter
+  - key: mode
+    label: Mode
+    description: Operating mode. CW_R and RTTY_R are the reversed-sideband variants.
+    group: mode
+    type: enum
+    values: [LSB, USB, AM, CW, CW_R, RTTY, RTTY_R, FM, FSK, PSK, DATA]
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: mode.data
+    label: Data mode
+    description: Routes the radio's audio to and from the computer interface for digital modes (for example USB-D for FT8).
+    group: mode
+    type: bool
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.filter
+    label: Filter
+    description: Selected IF filter preset.
+    group: mode
+    type: enum
+    values: [FIL1, FIL2, FIL3]
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.bandwidth_hz
+    label: Bandwidth
+    description: Receive passband width of the selected filter, in hertz.
+    group: mode
+    type: int
+    unit: Hz
+    access: rw
+    risk: rx
+    poll: settings
+
+  # ---------------------------------------------------------------- receive
+  - key: rx.af_gain_pct
+    label: AF gain
+    description: Audio volume, 0 to 100 percent.
+    group: receive
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.rf_gain_pct
+    label: RF gain
+    description: Receiver RF/IF gain, 0 to 100 percent. Lower it to reduce noise and overload on strong bands.
+    group: receive
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.squelch_pct
+    label: Squelch
+    description: Squelch threshold, 0 (open) to 100 percent.
+    group: receive
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.agc
+    label: AGC
+    description: Automatic gain control speed.
+    group: receive
+    type: enum
+    values: [OFF, FAST, MID, SLOW]
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.preamp
+    label: Preamp
+    description: RF preamplifier stage. Use on quiet high bands; turn off on crowded low bands.
+    group: receive
+    type: enum
+    values: [OFF, AMP1, AMP2]
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.atten_db
+    label: Attenuator
+    description: Input attenuation in decibels. 0 means off.
+    group: receive
+    type: int
+    unit: dB
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.nb.enabled
+    label: Noise blanker
+    description: Suppresses pulse-type noise such as ignition noise.
+    group: receive
+    type: bool
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.nb.level_pct
+    label: NB level
+    description: Noise blanker depth, 0 to 100 percent.
+    group: receive
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.nr.enabled
+    label: Noise reduction
+    description: DSP noise reduction for steady background noise.
+    group: receive
+    type: bool
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.nr.level_pct
+    label: NR level
+    description: Noise reduction strength, 0 to 100 percent.
+    group: receive
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.notch.auto
+    label: Auto notch
+    description: Automatically removes steady carriers (tones) from the passband.
+    group: receive
+    type: bool
+    access: rw
+    risk: rx
+    poll: settings
+
+  - key: rx.notch.manual
+    label: Manual notch
+    description: Manually positioned notch filter.
+    group: receive
+    type: bool
+    access: rw
+    risk: rx
+    poll: settings
+
+  # --------------------------------------------------------------- transmit
+  - key: tx.power_w
+    label: TX power
+    description: Transmit output power, in watts.
+    group: transmit
+    type: real
+    unit: W
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: tx.mic_gain_pct
+    label: Mic gain
+    description: Microphone gain, 0 to 100 percent.
+    group: transmit
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: tx.comp.enabled
+    label: Speech compressor
+    description: Raises average SSB talk power.
+    group: transmit
+    type: bool
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: tx.comp.level_pct
+    label: Compressor level
+    description: Speech compressor level, 0 to 100 percent.
+    group: transmit
+    type: real
+    unit: "%"
+    min: 0
+    max: 100
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: tx.vox.enabled
+    label: VOX
+    description: Voice-operated transmit. When on, audio at the microphone keys the transmitter.
+    group: transmit
+    type: bool
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: atu.enabled
+    label: Antenna tuner
+    description: Puts the internal antenna tuner in line. Turning it on does not transmit; tuning does (see the atu.tune action).
+    group: transmit
+    type: bool
+    access: rw
+    risk: tx
+    poll: settings
+
+  - key: ptt
+    label: PTT
+    description: Push-to-talk. true keys the transmitter. Always needs a licensed human operator.
+    group: transmit
+    type: bool
+    access: rw
+    risk: tx
+    poll: fast
+
+  # ----------------------------------------------------------------- status
+  - key: status.transmitting
+    label: Transmitting
+    description: true while the radio is transmitting, whatever started it (PTT, VOX, front panel, tune).
+    group: status
+    type: bool
+    access: ro
+    risk: read
+    poll: fast
+
+  - key: status.squelch_open
+    label: Squelch open
+    description: true while a signal is opening the squelch.
+    group: status
+    type: bool
+    access: ro
+    risk: read
+    poll: fast
+
+  - key: radio.powered
+    label: Power
+    description: Whether the radio is switched on.
+    group: system
+    type: bool
+    access: ro
+    risk: read
+    poll: identity
+
+meters:
+  - key: meter.signal_dbm
+    label: Signal
+    description: Received signal strength in dBm. The UI also shows it in S-units (S9 = -73 dBm on HF, 6 dB per S-unit).
+    unit: dBm
+    risk: read
+    poll: fast
+  - key: meter.po_w
+    label: Power out
+    description: Measured forward output power while transmitting, in watts.
+    unit: W
+    risk: read
+    poll: fast
+  - key: meter.ref_w
+    label: Reflected power
+    description: Measured reflected power while transmitting, in watts.
+    unit: W
+    risk: read
+    poll: fast
+  - key: meter.swr
+    label: SWR
+    description: Standing wave ratio while transmitting. 1.0 is a perfect match; above 2.0 needs attention; above 3.0 is a fault.
+    unit: ratio
+    risk: read
+    poll: fast
+  - key: meter.alc_pct
+    label: ALC
+    description: Automatic level control activity, as a percentage of the ALC zone. High values mean overdriven audio.
+    unit: "%"
+    risk: read
+    poll: fast
+  - key: meter.comp_db
+    label: Compression
+    description: Speech compression applied, in decibels.
+    unit: dB
+    risk: read
+    poll: fast
+  - key: meter.vd_v
+    label: Supply voltage
+    description: Power amplifier drain voltage, in volts.
+    unit: V
+    risk: read
+    poll: fast
+  - key: meter.id_a
+    label: Supply current
+    description: Power amplifier drain current, in amperes.
+    unit: A
+    risk: read
+    poll: fast
+  - key: meter.pa_temp_c
+    label: PA temperature
+    description: Power amplifier temperature, in degrees Celsius.
+    unit: "°C"
+    risk: read
+    poll: slow
+
+actions:
+  - name: atu.tune
+    label: Tune antenna
+    description: Runs the antenna tuner. This transmits a low-power carrier for a few seconds.
+    risk: tx
+    transmits: true
+  - name: vfo.equalize
+    label: A = B
+    description: Copies the active VFO's frequency and mode to the other VFO.
+    risk: rx
+    transmits: false
+  - name: vfo.swap
+    label: A ↔ B
+    description: Exchanges the two VFOs.
+    risk: rx
+    transmits: false
+  - name: memory.write
+    label: Write memory
+    description: Stores the current frequency and mode into a radio memory channel, overwriting it. Argument channel (int).
+    risk: system
+    transmits: false
+  - name: radio.power_on
+    label: Power on
+    description: Switches the radio on.
+    risk: system
+    transmits: false
+  - name: radio.power_off
+    label: Power off
+    description: Switches the radio off.
+    risk: system
+    transmits: false
+
+alarms:
+  - code: HIGH_SWR
+    description: SWR above the configured limit while transmitting.
+    severity: major
+  - code: LOW_SUPPLY_VOLTAGE
+    description: Supply voltage below the configured limit.
+    severity: minor
+  - code: PA_OVER_TEMP
+    description: Power amplifier temperature above the limit.
+    severity: major
+  - code: LINK_LOST
+    description: The device manager cannot reach the radio.
+    severity: critical
+  - code: TX_OUTSIDE_BAND_PLAN
+    description: The radio transmitted outside the configured band plan (for example from its front panel).
+    severity: critical
