@@ -61,6 +61,11 @@ for (const k of policy.ai.never) if (!params.has(k) && !actions.has(k)) fail("de
 if (policy.tiers.system.ai_agent !== "deny") fail("default-policy.yaml", "the AI must never get system actions");
 if (policy.tiers.tx.ai_agent !== "require_human_approval") fail("default-policy.yaml", "tx changes from the AI must need human approval");
 if (!policy.ai.never.includes("ptt")) fail("default-policy.yaml", "ptt must be in ai.never");
+if (!["require_approval", "deny"].includes(policy.tiers.tx.unlicensed)) fail("default-policy.yaml", "tiers.tx.unlicensed must be require_approval or deny");
+if (!policy.approvals?.never?.includes("ptt")) fail("default-policy.yaml", "ptt must be in approvals.never");
+for (const k of policy.approvals?.never ?? []) if (!params.has(k) && !actions.has(k)) fail("default-policy.yaml", `approvals.never lists unknown key ${k}`);
+if (!(policy.approvals?.ttl_seconds > 0)) fail("default-policy.yaml", "approvals.ttl_seconds must be positive");
+for (const r of policy.tiers.tx.approver_roles ?? []) if (!policy.tiers.tx.user_roles.includes(r)) fail("default-policy.yaml", `approver role ${r} cannot change tx settings itself`);
 ok(`covers tiers: ${[...risks].join(", ")}; AI limits in place`);
 
 // ---------------------------------------------------------------- profile

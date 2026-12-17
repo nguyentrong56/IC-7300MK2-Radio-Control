@@ -8,3 +8,6 @@ apps/web/.next
 apps/web/next-env.d.ts
 apps/web/src/generated/model.json
 *.tsbuildinfo
+
+.data
+**/.data

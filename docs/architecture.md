@@ -45,7 +45,7 @@ The Next.js app in `apps/web` is the UI and the Control API. The Control API tal
 |---|---|---|
 | Model | `apps/web/scripts/gen-model.mjs` | Builds `src/generated/model.json` from the contracts (catalog, derived capabilities, band plan, safety limits, policy) before every dev, build, test and typecheck. Shares `packages/radio-model/derive.mjs` with the contract checker. |
 | Mock device manager | `src/server/mock/` | Capabilities, band plan, power limits (including per mode), version check, control lease, rate limit, read-back and rollback, TX timeout, simulated meters, SWR and tuner. |
-| Control API core | `src/server/control-api.ts` | Policy per risk tier, confirmation for transmit changes, one control lease per browser session, presets, audit log, event fan-out. Presets and audit are in memory until Milestone 4. |
+| Control API core | `src/server/control-api.ts` | Policy per risk tier, confirmation for transmit changes, one control lease per browser session, presets, audit log, event fan-out. (Presets and audit moved to Postgres in Milestone 4.) |
 | HTTP and SSE | `src/app/api/` | `POST /api/session`; `GET /api/radios[/:id]`; `POST .../changesets`, `.../actions`, `.../control`; `GET .../events` (SSE); presets CRUD and recall; `POST .../dev/panel` (mock only). |
 | UI | `src/components/` | Controls are drawn from the catalog plus the radio's capabilities. A parameter this radio lacks does not appear; one a future radio adds appears without UI changes. |
 
@@ -124,6 +124,22 @@ Checks:
 - API tests (`devicemanager/server`) over HTTP with the generated client.
 - `npm run smoke` runs the same end-to-end checks twice: on the mock, then on the real stack. It also checks that the driver's capabilities match the profile as the web app reads it.
 
+## Milestone 4: platform
+
+Accounts, the database and the history of what happened. The Control API is now multi-user: every request carries the signed-in user and their browser session.
+
+| Piece | Where | Notes |
+|---|---|---|
+| Database | `apps/web/src/server/db/` | Postgres through node-postgres when `DATABASE_URL` is set; otherwise PGlite (Postgres in WebAssembly) in a folder, and in memory for unit tests. Same SQL on both. Migrations are numbered, run on start, each in a transaction (Postgres takes a lock, so two servers starting together do not race). Tables: `users`, `sessions`, `presets`, `audit`, `approvals`, `alarms`, `state_changes`, `telemetry`. |
+| Accounts | `src/server/auth.ts`, `src/server/accounts.ts` | Local accounts (decision 6). scrypt password hashes; session tokens of 32 random bytes in an HttpOnly, SameSite=Lax cookie, stored as SHA-256; sliding 30-day expiry. First run creates the admin; afterwards only admins add or change accounts. Failed sign-ins are throttled per user and address. Disabling, demoting or resetting a password ends that user's sessions; the last active admin cannot be removed. |
+| Request checks | `src/server/http.ts`, `src/server/page-auth.ts` | Every route and page checks the session itself (no middleware-only checks). Requests that change something are refused when the browser's `Origin` is another site. |
+| Policy | `packages/radio-model/policy/default-policy.yaml` | `tiers.tx.unlicensed: require_approval` and `approvals: { ttl_seconds: 900, never: [ptt] }`. Approvers need an approver role **and** a license, and cannot decide their own request. |
+| Approvals | `ControlApi.change/decide/cancel` | An unlicensed operator's transmit setting is checked by a dry run (everything except who holds control and the version), then stored as a pending request (`changeset-result` status `pending_approval`). An approver takes control and applies it on the state as it is then, in the requester's name, with `approved_by` in the audit. Claiming the request is atomic, so two approvers cannot both apply it. Requests expire after 15 minutes. PTT and transmitting actions (tune) are never approvable: they need a licensed operator at the controls. The AI layer (Milestone 7) will use the same path. |
+| Recorder | `src/server/recorder.ts` | Subscribes to every radio like any client and writes each state change (with actor and source), alarms going on and off (closing ones left open by a restart), and a meter sample every 5 s. Prunes telemetry and state changes after `HISTORY_DAYS`. Runs in the web server for now; it needs only the `DeviceManager` interface and the store, so it can move to its own worker. |
+| UI | `src/app/login`, `history`, `admin/users`, `account`; `components/UserMenu.tsx`, `ApprovalsPanel` | Sign-in and first-run setup; user menu; approvals in the console's side column with live updates; history as small multiples (one chart per meter, each in its own unit, shared crosshair, alarm periods shaded), tables of alarms, changes and the audit log; user administration; password change. |
+
+Checks: unit tests run the Control API, approvals, accounts, sign-in and the recorder against PGlite in memory. `npm run smoke` starts the built app on an empty database and walks the whole workflow, then restarts it on the same database and checks that sessions, presets and audit survived. CI and the Linux container run it on real Postgres, against both the mock and the real device manager.
+
 ## Decisions
 
 | # | Decision | Status |
@@ -143,6 +159,11 @@ Checks:
 | 13 | Drivers are interpreters of their profile: a new radio on a known protocol is a new profile, not new C | proposed (M3) |
 | 14 | The device manager talks ConnectRPC; generated code (Go and TypeScript) is committed, and `npm run check` fails if the TypeScript is stale | decided (M3) |
 | 15 | `radio.powered` comes from the link state, so it is true exactly when the radio answers | decided (M3) |
+| 16 | Without `DATABASE_URL` the app uses PGlite (Postgres in WebAssembly): development and unit tests need no database server, and run the same SQL as production | proposed (M4) |
+| 17 | An unlicensed operator's transmit settings become approval requests instead of being refused (`tiers.tx.unlicensed`); PTT and tune are never approvable | proposed (M4) |
+| 18 | An approved change is applied by the approver's session, on the state at approval time, with the requester as actor and the approver in `approved_by` | proposed (M4) |
+| 19 | Sessions are opaque tokens in the database, not signed cookies, so signing out, disabling an account or resetting a password ends them at once | proposed (M4) |
+| 20 | Accounts are disabled, never deleted, so the audit log always resolves its names | proposed (M4) |
 
 ## Milestones
 
@@ -152,7 +173,7 @@ Checks:
 | 1 | Clickable UI against an in-memory mock of the device manager | Operators can tune, change mode, use presets; first feedback round (built; feedback pending) |
 | 2 | CI-V emulator with physics and fault injection | Hamlib `rigctl` and our driver both work against it (done) |
 | 3 | icom-civ driver + device manager core (safety kernel, dry-run, verify) | Conformance suite passes on the emulator; UI swaps mock for real with no UI changes (built; both pass) |
-| 4 | Platform: auth, roles, Postgres, presets, audit, alarms, history, approvals | Full workflow tested end to end |
+| 4 | Platform: auth, roles, Postgres, presets, audit, alarms, history, approvals | Full workflow tested end to end (built; smoke test passes on Postgres, mock and real stack) |
 | 5 | Emulator B (SNMP) + snmp-generic driver; hardening | Radio B works by adding a profile only |
 | 6 | Real IC-7300MK2 on the bench | Conformance suite passes on hardware |
 | 7 | AI layer (later) | Agent proposes changesets through the Control API; evals pass on the emulator |

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { runtime } from "@/server/runtime";
 import { handle } from "@/server/http";
+import type { Snapshot, User } from "@/server/control-api";
 
 /**
  * Server-sent events: a snapshot first, then state changes, meters, alarms,
@@ -8,13 +9,14 @@ import { handle } from "@/server/http";
  */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/radios/[id]/events">) {
   const { id } = await ctx.params;
-  const { api } = runtime();
-  let snapshot;
-  try {
-    snapshot = await api.snapshot(id);
-  } catch (e) {
-    return handle(() => Promise.reject(e));
-  }
+  let user: User | undefined;
+  let snapshot: Snapshot | undefined;
+  const failed = await handle(req, async (p) => {
+    user = p.user;
+    snapshot = await (await runtime()).api.snapshot(id, user);
+  });
+  if (!user || !snapshot) return failed;
+  const { api } = await runtime();
 
   const encoder = new TextEncoder();
   let cleanup = () => {};
@@ -28,7 +30,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/radios/[id]/
         }
       };
       send("snapshot", snapshot);
-      const off = api.subscribe(id, (e) => send(e.type, e));
+      const off = api.subscribe(id, user!, (e) => send(e.type, e));
       const keepAlive = setInterval(() => {
         try {
           controller.enqueue(encoder.encode(": keep-alive\n\n"));

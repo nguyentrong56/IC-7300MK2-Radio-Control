@@ -9,8 +9,8 @@ import { handle, readJson } from "@/server/http";
  * UI follow changes it did not make. Body: { changes }
  */
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/radios/[id]/dev/panel">) {
-  return handle(async () => {
-    const { mock } = runtime();
+  return handle(req, async () => {
+    const { mock } = await runtime();
     if (!mock) throw new ControlApiError(404, "Only available with the mock device manager.");
     if ((await ctx.params).id !== mock.id) throw new ControlApiError(404, "No such radio.");
     const body = await readJson(req);

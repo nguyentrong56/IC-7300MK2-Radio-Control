@@ -2,14 +2,16 @@ import { connection } from "next/server";
 import { Console } from "@/components/Console";
 import { DeviceManagerError } from "@/server/device-manager";
 import { DEFAULT_DEVICE_ID, runtime } from "@/server/runtime";
+import { requireSignIn } from "@/server/page-auth";
 
 export default async function Home() {
   await connection(); // always render with the radio's live state
+  const { user } = await requireSignIn();
   try {
-    const initial = await runtime().api.snapshot(DEFAULT_DEVICE_ID);
+    const initial = await (await runtime()).api.snapshot(DEFAULT_DEVICE_ID, user);
     return <Console initial={initial} />;
   } catch (e) {
-    if (!(e instanceof DeviceManagerError)) throw e;
+    if (!DeviceManagerError.is(e)) throw e;
     return <Unreachable message={e.message} notFound={e.code === "NOT_FOUND"} />;
   }
 }

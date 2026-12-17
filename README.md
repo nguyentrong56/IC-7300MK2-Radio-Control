@@ -15,6 +15,7 @@ The design is in [docs/architecture.md](docs/architecture.md).
 - Milestone 1: clickable UI against an in-memory mock of the device manager (ready for the first feedback round).
 - Milestone 2: IC-7300MK2 CI-V emulator with physics and fault injection. Hamlib `rigctl` drives it; the profile conformance suite passes against it.
 - Milestone 3: the `icom-civ` C driver and the Go device manager (safety kernel, dry run, read-back verify, rollback) behind ConnectRPC. The UI runs on it unchanged.
+- Milestone 4: the platform. Accounts and roles, sign-in, Postgres, presets and audit log in the database, alarm and telemetry history, and approvals: an unlicensed operator's transmit settings wait for a licensed operator to approve them.
 
 ## Running the emulator
 
@@ -65,7 +66,9 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:3000. Without `DEVICE_MANAGER_URL` the app runs on an in-memory mock radio: it has VFOs, memories, an S-meter with band activity (try 7.185, 14.200 or 10.000 MHz), TX meters, antenna SWR and a tuner. Nothing is saved yet: presets and the activity log live in memory until Milestone 4.
+Then open http://localhost:3000. The first visit asks you to create the admin account; add operators under **Users** in the menu at the top right. Without `DEVICE_MANAGER_URL` the app runs on an in-memory mock radio: it has VFOs, memories, an S-meter with band activity (try 7.185, 14.200 or 10.000 MHz), TX meters, antenna SWR and a tuner.
+
+Data (accounts, presets, audit log, history) goes to Postgres when `DATABASE_URL` is set. Without it the app keeps it in PGlite, Postgres compiled to WebAssembly, in `apps/web/.data/pglite`, so development needs no database server. Delete that folder to start over.
 
 What to try:
 
@@ -74,15 +77,30 @@ What to try:
 - Recall a preset. Changes that affect transmitting (power, split, VOX, tuner) ask you to confirm first.
 - Tune to 7.350 MHz and press **Hold to talk**: the band plan refuses it.
 - Tune to 1.990 MHz, hold to talk (high SWR alarm), then **Hold to tune** and try again.
-- Open a second browser window: only one session has control at a time.
+- Open a second browser (or a private window) as another user: only one session has control at a time, and the banner says who has it.
+- Add an operator who is not licensed and change TX power as them: it goes to **Waiting for your approval** for licensed operators, and is applied when one approves.
+- **History** in the menu: meters over time, alarms, every setting change and the audit log.
 
-Until Milestone 4 adds accounts, the app runs as one local user. Environment variables:
+### Accounts and roles
+
+| Role | Can |
+|---|---|
+| viewer | See the radio. Changes nothing. |
+| operator | Operate the radio: tuning, modes, receive settings, presets. Licensed operators also transmit, change transmit settings and approve requests. Unlicensed operators' transmit settings need approval; they never key PTT or tune. |
+| admin | Everything an operator can, plus power on/off, storing memories and managing accounts. |
+
+The rules are in `packages/radio-model/policy/default-policy.yaml`. Passwords are hashed with scrypt; sessions are random tokens in an HttpOnly cookie, stored only as a hash, and last 30 days from the last use. Five wrong passwords in 10 minutes lock sign-in for that user and address for a while. Accounts are disabled, never deleted, so the audit log keeps its names.
+
+Environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOCAL_USER_ROLE` | `operator` | `viewer`, `operator` or `admin`. Admins can switch the radio on and off and store memories. |
-| `LOCAL_USER_ID` | `op1` | Shown in the activity log and control lease. |
-| `LOCAL_USER_LICENSED` | `true` | `false` blocks every transmit setting. |
+| `DATABASE_URL` | none | `postgres://user:pass@host:5432/db`. The schema is created and migrated on start. |
+| `PGLITE_DIR` | `.data/pglite` | Where PGlite keeps its data when there is no `DATABASE_URL`. |
+| `DEVICE_MANAGER_URL` | none | The Go device manager. Without it, the mock radio. |
+| `HISTORY_DAYS` | `30` | Telemetry and setting changes older than this are deleted. Audit, alarms and approvals are kept. |
+
+Behind a reverse proxy with HTTPS, pass `X-Forwarded-Proto: https` so the session cookie is marked `Secure`, and `X-Forwarded-Host` if the proxy changes the host name.
 
 To pretend someone used the radio's front panel on the mock (the UI follows it; on the real stack use the emulator's `/panel` instead):
 
@@ -94,9 +112,11 @@ curl -X POST localhost:3000/api/radios/hf-1/dev/panel -H 'content-type: applicat
 
 ```
 apps/web/               Next.js UI and Control API
-  src/server/           Control API core, device manager interface, mock and ConnectRPC device managers
+  src/server/           Control API core, accounts and sessions, recorder, device manager interface, mock and ConnectRPC device managers
+  src/server/db/        Postgres/PGlite access, migrations, queries
   src/app/api/          HTTP + SSE routes (thin wrappers)
   src/components/       the radio console
+  src/app/              pages: console, sign-in, history, users, account
 packages/radio-model/   parameter catalog, JSON schemas, policy, band plans, examples
 proto/radio/v1/         device manager API (protobuf / ConnectRPC)
 drivers/include/        radio_driver.h, the C driver ABI
@@ -114,7 +134,7 @@ docs/                   architecture and decisions
 
 Linux is the reference platform: everything must pass on Linux. CI runs it on Ubuntu 24.04 (`.github/workflows/checks.yml`).
 
-On any machine with Docker, run everything in the Linux test container (Debian 12, GCC, Node 22, Go, Hamlib):
+On any machine with Docker, run everything in the Linux test container (Debian 12, GCC, Node 22, Go, Hamlib, PostgreSQL):
 
 ```bash
 npm run check:linux
@@ -132,10 +152,10 @@ npm run verify
 |---|---|
 | `npm run check` | Contracts agree with each other; the C ABI compiles; protobuf lints; the generated TypeScript client is current |
 | `npm run typecheck` | TypeScript |
-| `npm test` | Unit tests: mock safety kernel, policy, presets, command palette, the ConnectRPC client's mapping, helpers |
+| `npm test` | Unit tests: mock safety kernel, policy, approvals, accounts and sign-in, presets, audit, the recorder, the database layer (on PGlite in memory), command palette, the ConnectRPC client's mapping, helpers |
 | `npm run test:go` | Go vet and tests (race detector on): the emulator; Hamlib `rigctl` driving the emulator (Linux); the profile conformance suite; the C driver against the emulator (built with `-Werror`); the safety kernel and the API end to end |
 | `npm run build` | Production build |
-| `npm run smoke` | Starts the built app and drives the Control API over HTTP and SSE, first on the mock, then on the real stack (`SMOKE_MOCK_ONLY=1` skips that) |
+| `npm run smoke` | Starts the built app on an empty database and walks the whole workflow over HTTP and SSE: first-run setup, accounts and roles, control, confirmation, an approval from an unlicensed to a licensed operator, presets, audit, history, an alarm, and a restart that keeps it all. First on the mock, then on the real stack (`SMOKE_MOCK_ONLY=1` skips that). `SMOKE_DATABASE_URL=postgres://…/postgres` runs it on real Postgres in a throwaway database; otherwise on PGlite |
 
 After changing `proto/radio/v1/radio.proto`, regenerate the Go and TypeScript code with `npm run gen:proto`.
 

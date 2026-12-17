@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import type { Snapshot } from "@/server/control-api";
 import { FrequencyDisplay } from "./FrequencyDisplay";
 import { BandBar, MetersPanel, ModePanel, ReceivePanel, SystemPanel, TransmitPanel, VfoPanel, useBandMemory } from "./Panels";
-import { ActivityPanel, CommandPalette, ConfirmDialog, PresetsPanel, Toasts } from "./Side";
+import { ActivityPanel, ApprovalsPanel, CommandPalette, ConfirmDialog, PresetsPanel, Toasts } from "./Side";
+import { UserMenu } from "./UserMenu";
 import { useRadio, type RadioApi } from "./useRadio";
 
 export function Console({ initial }: { initial: Snapshot }) {
@@ -50,9 +51,7 @@ export function Console({ initial }: { initial: Snapshot }) {
           {tx && <span className="on-air" role="status">ON AIR</span>}
           <ConnectionBadge api={api} powered={powered} />
           <ControlBadge api={api} />
-          <span className="pill" title="Your role">
-            {api.user.id} · {api.user.role}
-          </span>
+          <UserMenu user={api.user} />
           <button type="button" className="btn ghost small" onClick={() => setPalette(true)} title="Command palette (⌘K or /)">
             ⌘K
           </button>
@@ -92,6 +91,7 @@ export function Console({ initial }: { initial: Snapshot }) {
           <VfoPanel api={api} />
         </div>
         <div className="col">
+          <ApprovalsPanel api={api} />
           <PresetsPanel api={api} />
           <ActivityPanel api={api} />
           <SystemPanel api={api} />
@@ -99,7 +99,7 @@ export function Console({ initial }: { initial: Snapshot }) {
       </main>
 
       <CommandPalette api={api} open={palette} onClose={() => setPalette(false)} bandMemory={memory} />
-      {api.confirmReq && api.confirmReq.keys.length !== 1 && <ConfirmDialog req={api.confirmReq} />}
+      {api.confirmReq && (api.confirmReq.keys.length !== 1 || api.confirmReq.keys[0] === "*") && <ConfirmDialog req={api.confirmReq} />}
       <Toasts toasts={api.toasts} dismiss={api.dismissToast} />
     </div>
   );

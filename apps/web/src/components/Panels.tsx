@@ -261,7 +261,7 @@ export function TransmitPanel({ api }: { api: RadioApi }) {
     <section className={`card transmit ${tx ? "keyed-card" : ""}`} aria-label="Transmit">
       <h2>
         Transmit
-        {!canTx && <span className="pill">receive only</span>}
+        {api.user.role === "viewer" ? <span className="pill">view only</span> : !api.user.licensed && <span className="pill warn" title="Transmit settings go to a licensed operator for approval">needs approval</span>}
       </h2>
       <div className="param-list">
         <ParamControl api={api} k="tx.power_w" />
@@ -303,7 +303,11 @@ export function TransmitPanel({ api }: { api: RadioApi }) {
           </button>
         )}
       </div>
-      <p className="hint">Transmit settings ask you to confirm. PTT and Tune need a press and hold.</p>
+      <p className="hint">
+        {api.user.licensed || api.user.role === "viewer"
+          ? "Transmit settings ask you to confirm. PTT and Tune need a press and hold."
+          : "You are not marked as licensed: PTT and Tune are off, and transmit settings are sent to a licensed operator to approve."}
+      </p>
     </section>
   );
 }

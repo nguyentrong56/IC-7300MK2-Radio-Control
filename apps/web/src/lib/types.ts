@@ -108,9 +108,12 @@ export interface Policy {
       requires_licensed_operator?: boolean;
       user_confirmation?: boolean;
       ai_agent: string;
+      approver_roles?: Role[];
+      unlicensed?: "require_approval" | "deny";
     }
   >;
   ai: { enabled: boolean; never: string[] };
+  approvals: { ttl_seconds: number; never: string[] };
   control_lease: { default_ttl_seconds: number; max_ttl_seconds: number; idle_release_seconds: number };
   rate_limits: { changesets_per_minute_per_user: number; actions_per_minute_per_user: number };
 }

@@ -58,10 +58,19 @@ export interface DeviceManager {
 }
 
 export class DeviceManagerError extends Error {
+  readonly name = "DeviceManagerError";
   constructor(
     public code: "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAVAILABLE",
     message: string,
   ) {
     super(message);
+  }
+
+  /**
+   * Matches by name, not instanceof: Next.js bundles each route separately,
+   * so an error thrown by the shared runtime comes from another copy of this class.
+   */
+  static is(e: unknown): e is DeviceManagerError {
+    return e instanceof Error && e.name === "DeviceManagerError";
   }
 }

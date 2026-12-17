@@ -8,6 +8,14 @@ jobs:
   linux:
     name: Verify on Linux
     runs-on: ubuntu-24.04
+    services:
+      # The smoke test runs the app on real Postgres (unit tests use PGlite).
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,6 +31,7 @@ jobs:
       - run: npm run verify
         env:
           HAMLIB_REQUIRED: "1"
+          SMOKE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
 
   linux-container:
     name: Verify in the Linux test container

@@ -72,7 +72,7 @@ export function PresetsPanel({ api }: { api: RadioApi }) {
               <span className="preset-name">{p.name}</span>
               <span className="preset-sum">{presetSummary(p)}</span>
             </button>
-            {!p.builtin && (
+            {!p.builtin && (api.user.role === "admin" || p.created_by === api.user.id) && (
               <button type="button" className="icon-btn" aria-label={`Delete ${p.name}`} onClick={() => api.deletePreset(p)}>
                 ×
               </button>
@@ -99,12 +99,110 @@ function presetDetail(p: Preset) {
     .join("\n");
 }
 
+// -------------------------------------------------------------- approvals
+
+/** Requests waiting for a licensed operator. Hidden when there are none. */
+export function ApprovalsPanel({ api }: { api: RadioApi }) {
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const now = useNow(15000);
+  if (!api.approvals.length) return null;
+  return (
+    <section className="card approvals" aria-label="Approval requests">
+      <h2>
+        {api.canApprove ? "Waiting for your approval" : "Your requests"}
+        <span className="pill warn">{api.approvals.length}</span>
+      </h2>
+      <ul className="approval-list">
+        {api.approvals.map((a) => {
+          const mine = a.requested_by === api.user.id;
+          const minutes = Math.max(0, Math.round((Date.parse(a.expires_at) - now) / 60000));
+          return (
+            <li key={a.id} className="approval">
+              <div>
+                <b>{mine ? "You" : a.requested_by_name}</b> <span className="muted small">{mine ? "asked" : "asks"} to change</span>
+              </div>
+              <table className="diff compact">
+                <tbody>
+                  {a.diff.map((d) => (
+                    <tr key={d.key}>
+                      <td>{PARAMS.get(d.key)?.label ?? d.key}</td>
+                      <td className="muted">{formatValue(PARAMS.get(d.key), d.before)}</td>
+                      <td>→</td>
+                      <td>
+                        <b>{formatValue(PARAMS.get(d.key), d.after)}</b>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {a.reason && <div className="muted small">“{a.reason}”</div>}
+              <div className="muted small">Expires in {minutes} min</div>
+              {rejecting === a.id ? (
+                <form
+                  className="row"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await api.decide(a, "reject", note.trim() || undefined);
+                    setRejecting(null);
+                    setNote("");
+                  }}
+                >
+                  <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (optional)" maxLength={300} aria-label="Reason for rejecting" />
+                  <button type="submit" className="btn small">
+                    Reject
+                  </button>
+                  <button type="button" className="btn ghost small" onClick={() => setRejecting(null)}>
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <div className="row">
+                  {api.canApprove && !mine && (
+                    <>
+                      <button type="button" className="btn primary small" onClick={() => api.decide(a, "approve")} disabled={!api.values["radio.powered"]}>
+                        Approve…
+                      </button>
+                      <button type="button" className="btn ghost small" onClick={() => setRejecting(a.id)}>
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  {mine && (
+                    <button type="button" className="btn ghost small" onClick={() => api.withdraw(a)}>
+                      Withdraw
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function useNow(everyMs: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(t);
+  }, [everyMs]);
+  return now;
+}
+
 // --------------------------------------------------------------- activity
 
 export function ActivityPanel({ api }: { api: RadioApi }) {
   return (
     <section className="card activity" aria-label="Activity">
-      <h2>Activity</h2>
+      <h2>
+        Activity
+        <a className="btn ghost small" href="/history">
+          History
+        </a>
+      </h2>
       {api.feed.length === 0 && <p className="hint">Changes you and others make show up here.</p>}
       <ol className="feed">
         {api.feed.slice(0, 40).map((f) => (
@@ -126,7 +224,7 @@ export function ActivityPanel({ api }: { api: RadioApi }) {
   );
 }
 
-const ICON: Record<string, string> = { applied: "✓", done: "✓", rejected: "✕", rolled_back: "↺", failed: "!", safety: "⚠", radio: "◎", granted: "⚑", released: "⚐" };
+const ICON: Record<string, string> = { requested: "?", cancelled: "–", applied: "✓", done: "✓", rejected: "✕", rolled_back: "↺", failed: "!", safety: "⚠", radio: "◎", granted: "⚑", released: "⚐" };
 
 // ----------------------------------------------------------- confirmation
 
